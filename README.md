@@ -57,10 +57,42 @@ interface IStudyRoomRepository {
 }
 ```
 
-Once TimeEdit API access is confirmed, add a
-`TimeEditStudyRoomRepository` implementing this same interface and pass
-it to `StudyRoomsScreen` instead of `createMockStudyRoomRepository()` -
-no component, hook, or filter/sort logic needs to change.
+For live data, pass the TimeEdit repository instead of
+`createMockStudyRoomRepository()` - no component, hook, or filter/sort
+logic changes:
+
+```ts
+createTimeEditStudyRoomRepository(
+  createSupabaseTimeEditLoaders({ supabaseUrl: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY }),
+)
+```
+
+## TimeEdit (Supabase edge function)
+
+The app never holds the TimeEdit API key. It calls the
+`timeedit-study-rooms` edge function (`supabase/functions/`), which keeps
+the key as a Supabase secret, talks to the
+[TimeEdit API](https://developer.timeedit.com/reference/introduction)
+and returns only mapped rooms/reservations.
+
+Setup, once:
+
+1. `cp supabase/functions/.env.example supabase/functions/.env` and fill
+   in `TIMEEDIT_API_KEY` + `TIMEEDIT_ORG_ID` (the org id comes from
+   TimeEdit). The file is gitignored.
+2. Find Chalmers' room type and field ids (they're per-organization):
+   ```bash
+   deno run --allow-net --allow-env --env-file=supabase/functions/.env supabase/functions/timeedit-study-rooms/discover.ts
+   ```
+   Put the room type id in `TIMEEDIT_ROOM_TYPE_ID`, run again, and fill
+   in the `TIMEEDIT_FIELD_*` ids from the printed field list.
+3. Deploy to the shared Supabase project:
+   ```bash
+   npx supabase secrets set --env-file supabase/functions/.env --project-ref <ref>
+   npx supabase functions deploy timeedit-study-rooms --project-ref <ref>
+   ```
+
+Tests: `cd supabase/functions/timeedit-study-rooms && deno test --allow-env`.
 
 To hand-edit the mock room list (buildings, sizes, whiteboards, shared
 status), just edit `services/fixtures/rooms.json` - no code changes
@@ -79,7 +111,10 @@ npm run typecheck  # tsc --noEmit
 - **Program-based building sort** ("sortera beroende på var olika
   program oftare håller hus") is not implemented - it needs a
   building↔program mapping that doesn't exist as data yet.
-- **Real TimeEdit integration** - see "Repository pattern" above.
+- **TimeEdit not yet run against the real API** - built from the docs
+  only. Two assumptions to confirm on first run: reservation
+  `begin`/`end` are UNIX *seconds*, and `bookingUrl` / shared-room halves
+  (`otherHalfId`) aren't mapped from TimeEdit yet.
 - **Live occupancy for open study areas** - nothing currently tracks
   first-come space occupancy, so the "Open areas" tab is static
   directory info (building/size/whiteboard) only.

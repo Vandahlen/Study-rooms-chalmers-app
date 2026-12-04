@@ -4,9 +4,9 @@
  * TimeEdit-backed IStudyRoomRepository, prepared ahead of API access.
  *
  * Split in two so only the TimeEdit-specific part is left to write:
- * - `loadRooms` / `loadReservations` (injected): call TimeEdit and map
- *   its response into the plain shapes below. Not written yet - the
- *   response format is unknown until the API docs arrive.
+ * - `loadRooms` / `loadReservations` (injected): fetch the plain shapes
+ *   below. `createSupabaseTimeEditLoaders` gets them from the
+ *   `timeedit-study-rooms` edge function, which talks to TimeEdit.
  * - `buildAvailableRooms` (done, tested): turns rooms + reservations
  *   into the StudyRoom list the screen renders.
  */
@@ -120,4 +120,43 @@ export function createTimeEditStudyRoomRepository(
   loaders: TimeEditLoaders,
 ): IStudyRoomRepository {
   return new TimeEditStudyRoomRepository(loaders);
+}
+
+/**
+ * Loaders backed by the `timeedit-study-rooms` Supabase edge function,
+ * which holds the TimeEdit key (see supabase/functions/). The host app
+ * passes its own Supabase URL + anon key, e.g.
+ *
+ *   createTimeEditStudyRoomRepository(
+ *     createSupabaseTimeEditLoaders({ supabaseUrl: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY }),
+ *   )
+ */
+export function createSupabaseTimeEditLoaders(opts: {
+  supabaseUrl: string;
+  anonKey: string;
+  openAreas?: StudyRoom[];
+}): TimeEditLoaders {
+  const call = async <T>(body: object): Promise<T> => {
+    const res = await fetch(`${opts.supabaseUrl}/functions/v1/timeedit-study-rooms`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: opts.anonKey,
+        Authorization: `Bearer ${opts.anonKey}`,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`timeedit-study-rooms failed: ${res.status}`);
+    return res.json();
+  };
+  return {
+    loadRooms: () => call<TimeEditRoom[]>({ action: 'rooms' }),
+    loadReservations: (from, to) =>
+      call<TimeEditReservation[]>({
+        action: 'reservations',
+        from: from.toISOString(),
+        to: to.toISOString(),
+      }),
+    openAreas: opts.openAreas,
+  };
 }

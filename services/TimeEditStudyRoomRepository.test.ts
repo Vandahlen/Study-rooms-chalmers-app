@@ -1,5 +1,6 @@
 import {
   buildAvailableRooms,
+  createSupabaseTimeEditLoaders,
   createTimeEditStudyRoomRepository,
   TimeEditRoom,
 } from './TimeEditStudyRoomRepository';
@@ -67,4 +68,26 @@ test('repository queries reservations from now and appends open areas', async ()
 
   expect(loadReservations).toHaveBeenCalledWith(now, expect.any(Date));
   expect(rooms.map((r) => r.id)).toEqual(['edit-5128', 'vasa-a']);
+});
+
+test('supabase loaders call the edge function with the anon key and throw on errors', async () => {
+  const fetchMock = jest
+    .fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => [room('a')] })
+    .mockResolvedValueOnce({ ok: false, status: 502 });
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+  const loaders = createSupabaseTimeEditLoaders({ supabaseUrl: 'https://p.supabase.co', anonKey: 'anon' });
+
+  expect(await loaders.loadRooms()).toEqual([room('a')]);
+  const [url, init] = fetchMock.mock.calls[0];
+  expect(url).toBe('https://p.supabase.co/functions/v1/timeedit-study-rooms');
+  expect(init.headers.Authorization).toBe('Bearer anon');
+  expect(JSON.parse(init.body)).toEqual({ action: 'rooms' });
+
+  await expect(loaders.loadReservations(now, windowEnd)).rejects.toThrow('502');
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+    action: 'reservations',
+    from: now.toISOString(),
+    to: windowEnd.toISOString(),
+  });
 });

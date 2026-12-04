@@ -61,3 +61,7 @@ yarn-error.log
 # testing
 /coverage
 
+
+# Secrets: TimeEdit key etc. (the deployed function reads Supabase secrets)
+.env
+supabase/functions/.env

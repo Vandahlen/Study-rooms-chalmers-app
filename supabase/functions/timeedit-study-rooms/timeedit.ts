@@ -1,0 +1,207 @@
+/**
+ * supabase/functions/timeedit-study-rooms/timeedit.ts
+ *
+ * Server-side TimeEdit client (Deno). The API key never leaves the
+ * edge function: the app only ever sees the mapped rooms/reservations.
+ *
+ * Docs: https://developer.timeedit.com/reference/introduction
+ * - POST {base}/organizations/{orgId}/api-keys/authenticate
+ *   (Authorization: Api-Key <key>, X-Region) -> { token } (short-lived JWT)
+ * - POST {base}/objects/find, {base}/reservations/find (Bearer token),
+ *   paginated via page/limit -> { results, page, totalPages }
+ *
+ * Room name/building/capacity are custom TimeEdit fields, so their ids
+ * are per-organization config (find them with discover.ts).
+ */
+
+// Mirror of TimeEditRoom/TimeEditReservation in
+// services/TimeEditStudyRoomRepository.ts (the app side). Duplicated
+// because the edge function is deployed on its own, without the app.
+export interface TimeEditRoom {
+  id: string;
+  name: string;
+  building: string;
+  capacity: number;
+  hasWhiteboard: boolean;
+}
+
+export interface TimeEditReservation {
+  roomId: string;
+  start: string;
+  end: string;
+}
+
+export interface TimeEditConfig {
+  baseUrl: string;
+  orgId: string;
+  region: string;
+  apiKey: string;
+  roomTypeId: string;
+  fields: {
+    name: string;
+    building: string;
+    capacity: string;
+    /** Optional: without it every room reports no whiteboard. */
+    whiteboard?: string;
+  };
+}
+
+type Env = (key: string) => string | undefined;
+
+export function configFromEnv(env: Env): TimeEditConfig {
+  const required = (key: string): string => {
+    const value = env(key);
+    if (!value) throw new Error(`Missing secret ${key}`);
+    return value;
+  };
+  return {
+    baseUrl: env('TIMEEDIT_BASE_URL') ?? 'https://api.timeedit.net/v1',
+    orgId: required('TIMEEDIT_ORG_ID'),
+    region: env('TIMEEDIT_REGION') ?? 'EU_EES',
+    apiKey: required('TIMEEDIT_API_KEY'),
+    roomTypeId: required('TIMEEDIT_ROOM_TYPE_ID'),
+    fields: {
+      name: required('TIMEEDIT_FIELD_NAME'),
+      building: required('TIMEEDIT_FIELD_BUILDING'),
+      capacity: required('TIMEEDIT_FIELD_CAPACITY'),
+      whiteboard: env('TIMEEDIT_FIELD_WHITEBOARD'),
+    },
+  };
+}
+
+type Fetch = typeof fetch;
+
+async function postJson(
+  fetchFn: Fetch,
+  url: string,
+  headers: Record<string, string>,
+  body?: unknown,
+): Promise<any> {
+  const res = await fetchFn(url, {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/json', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    // Path only, never headers: they carry the key/token.
+    throw new Error(`TimeEdit ${new URL(url).pathname} failed: ${res.status}`);
+  }
+  return res.json();
+}
+
+// ponytail: authenticates on every invocation; cache the token in module
+// scope until it expires if the 20 req/s org-wide rate limit gets tight.
+export async function authenticate(cfg: TimeEditConfig, fetchFn: Fetch = fetch): Promise<string> {
+  const { token } = await postJson(
+    fetchFn,
+    `${cfg.baseUrl}/organizations/${cfg.orgId}/api-keys/authenticate`,
+    { Authorization: `Api-Key ${cfg.apiKey}`, 'X-Region': cfg.region },
+  );
+  return token;
+}
+
+/** POSTs a /find endpoint page by page and returns every result. */
+export async function findAll(
+  cfg: TimeEditConfig,
+  token: string,
+  path: string,
+  body: Record<string, unknown>,
+  fetchFn: Fetch = fetch,
+): Promise<any[]> {
+  const results: any[] = [];
+  for (let page = 1; ; page++) {
+    const res = await postJson(
+      fetchFn,
+      `${cfg.baseUrl}${path}`,
+      { Authorization: `Bearer ${token}` },
+      { ...body, page, limit: 1000 },
+    );
+    results.push(...res.results);
+    if (page >= (res.totalPages ?? 1)) return results;
+  }
+}
+
+interface TimeEditObject {
+  id: number;
+  fields?: { fieldId: number | string; values: string[] }[];
+}
+
+function fieldValue(obj: TimeEditObject, fieldId: string | undefined): string | undefined {
+  if (!fieldId) return undefined;
+  return obj.fields?.find((f) => String(f.fieldId) === fieldId)?.values?.[0];
+}
+
+export function mapRoom(obj: TimeEditObject, fields: TimeEditConfig['fields']): TimeEditRoom {
+  const whiteboard = fieldValue(obj, fields.whiteboard)?.toLowerCase();
+  return {
+    id: String(obj.id),
+    name: fieldValue(obj, fields.name) ?? String(obj.id),
+    building: fieldValue(obj, fields.building) ?? '',
+    capacity: Number(fieldValue(obj, fields.capacity)) || 0,
+    hasWhiteboard: whiteboard === 'true' || whiteboard === '1' || whiteboard === 'yes',
+  };
+}
+
+interface TimeEditApiReservation {
+  begin: number;
+  end: number;
+  objects?: { objectId: number | string; typeId: number | string }[];
+}
+
+// ponytail: TimeEdit documents begin/end as "UNIX timestamp" without a
+// unit; its examples are seconds. Switch to ms here if dates land in 1970.
+const toIso = (unix: number) => new Date(unix * 1000).toISOString();
+
+/** One entry per room a reservation occupies; non-room objects dropped. */
+export function mapReservations(
+  reservations: TimeEditApiReservation[],
+  roomTypeId: string,
+): TimeEditReservation[] {
+  return reservations.flatMap((r) =>
+    (r.objects ?? [])
+      .filter((o) => String(o.typeId) === roomTypeId)
+      .map((o) => ({ roomId: String(o.objectId), start: toIso(r.begin), end: toIso(r.end) })),
+  );
+}
+
+export async function loadRooms(cfg: TimeEditConfig, token: string, fetchFn: Fetch = fetch) {
+  const objects = await findAll(
+    cfg,
+    token,
+    '/objects/find',
+    { typeId: Number(cfg.roomTypeId), active: true },
+    fetchFn,
+  );
+  return objects.map((o) => mapRoom(o, cfg.fields));
+}
+
+export async function loadReservations(
+  cfg: TimeEditConfig,
+  token: string,
+  from: Date,
+  to: Date,
+  fetchFn: Fetch = fetch,
+): Promise<TimeEditReservation[]> {
+  const rooms = await findAll(
+    cfg,
+    token,
+    '/objects/find',
+    { typeId: Number(cfg.roomTypeId), active: true, minimizeResult: true },
+    fetchFn,
+  );
+  if (rooms.length === 0) return [];
+  const reservations = await findAll(
+    cfg,
+    token,
+    '/reservations/find',
+    {
+      date: {
+        startDate: Math.floor(from.getTime() / 1000),
+        endDate: Math.ceil(to.getTime() / 1000),
+      },
+      searchObjects: rooms.map((o) => ({ objectId: o.id, typeId: Number(cfg.roomTypeId) })),
+    },
+    fetchFn,
+  );
+  return mapReservations(reservations, cfg.roomTypeId);
+}

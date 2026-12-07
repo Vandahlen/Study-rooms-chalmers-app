@@ -5,8 +5,9 @@
  *
  * Split in two so only the TimeEdit-specific part is left to write:
  * - `loadRooms` / `loadReservations` (injected): fetch the plain shapes
- *   below. `createSupabaseTimeEditLoaders` gets them from the
- *   `timeedit-study-rooms` edge function, which talks to TimeEdit.
+ *   below. `createHttpTimeEditLoaders` gets them from any backend that
+ *   implements docs/backend-contract.md (e.g. the bundled Supabase
+ *   `timeedit-study-rooms` edge function).
  * - `buildAvailableRooms` (done, tested): turns rooms + reservations
  *   into the StudyRoom list the screen renders.
  */
@@ -123,30 +124,28 @@ export function createTimeEditStudyRoomRepository(
 }
 
 /**
- * Loaders backed by the `timeedit-study-rooms` Supabase edge function,
- * which holds the TimeEdit key (see supabase/functions/). The host app
- * passes its own Supabase URL + anon key, e.g.
+ * Loaders that POST to any backend endpoint speaking the study rooms
+ * contract (docs/backend-contract.md): `{ action: 'rooms' }` and
+ * `{ action: 'reservations', from, to }`. The TimeEdit key stays on that
+ * backend. With the bundled Supabase edge function:
  *
- *   createTimeEditStudyRoomRepository(
- *     createSupabaseTimeEditLoaders({ supabaseUrl: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY }),
- *   )
+ *   createHttpTimeEditLoaders({
+ *     url: `${SUPABASE_URL}/functions/v1/timeedit-study-rooms`,
+ *     headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+ *   })
  */
-export function createSupabaseTimeEditLoaders(opts: {
-  supabaseUrl: string;
-  anonKey: string;
+export function createHttpTimeEditLoaders(opts: {
+  url: string;
+  headers?: Record<string, string>;
   openAreas?: StudyRoom[];
 }): TimeEditLoaders {
   const call = async <T>(body: object): Promise<T> => {
-    const res = await fetch(`${opts.supabaseUrl}/functions/v1/timeedit-study-rooms`, {
+    const res = await fetch(opts.url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        apikey: opts.anonKey,
-        Authorization: `Bearer ${opts.anonKey}`,
-      },
+      headers: { 'Content-Type': 'application/json', ...opts.headers },
       body: JSON.stringify(body),
     });
-    if (!res.ok) throw new Error(`timeedit-study-rooms failed: ${res.status}`);
+    if (!res.ok) throw new Error(`Study rooms backend failed: ${res.status}`);
     return res.json();
   };
   return {

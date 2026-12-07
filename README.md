@@ -63,9 +63,16 @@ logic changes:
 
 ```ts
 createTimeEditStudyRoomRepository(
-  createSupabaseTimeEditLoaders({ supabaseUrl: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY }),
+  createHttpTimeEditLoaders({
+    url: `${SUPABASE_URL}/functions/v1/timeedit-study-rooms`,
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+  }),
 )
 ```
+
+A host with another backend points `url`/`headers` at its own endpoint
+implementing [docs/backend-contract.md](docs/backend-contract.md), or
+implements `IStudyRoomRepository` directly.
 
 ## TimeEdit (Supabase edge function)
 

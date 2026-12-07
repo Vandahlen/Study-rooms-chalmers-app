@@ -1,6 +1,6 @@
 import {
   buildAvailableRooms,
-  createSupabaseTimeEditLoaders,
+  createHttpTimeEditLoaders,
   createTimeEditStudyRoomRepository,
   TimeEditRoom,
 } from './TimeEditStudyRoomRepository';
@@ -70,13 +70,16 @@ test('repository queries reservations from now and appends open areas', async ()
   expect(rooms.map((r) => r.id)).toEqual(['edit-5128', 'vasa-a']);
 });
 
-test('supabase loaders call the edge function with the anon key and throw on errors', async () => {
+test('http loaders post the contract requests with the given headers and throw on errors', async () => {
   const fetchMock = jest
     .fn()
     .mockResolvedValueOnce({ ok: true, json: async () => [room('a')] })
     .mockResolvedValueOnce({ ok: false, status: 502 });
   globalThis.fetch = fetchMock as unknown as typeof fetch;
-  const loaders = createSupabaseTimeEditLoaders({ supabaseUrl: 'https://p.supabase.co', anonKey: 'anon' });
+  const loaders = createHttpTimeEditLoaders({
+    url: 'https://p.supabase.co/functions/v1/timeedit-study-rooms',
+    headers: { Authorization: 'Bearer anon' },
+  });
 
   expect(await loaders.loadRooms()).toEqual([room('a')]);
   const [url, init] = fetchMock.mock.calls[0];

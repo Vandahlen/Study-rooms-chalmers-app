@@ -55,9 +55,9 @@ export function configFromEnv(env: Env): TimeEditConfig {
     return value;
   };
   return {
-    baseUrl: env('TIMEEDIT_BASE_URL') ?? 'https://api.timeedit.net/v1',
+    baseUrl: env('TIMEEDIT_BASE_URL') || 'https://api.timeedit.net/v1',
     orgId: required('TIMEEDIT_ORG_ID'),
-    region: env('TIMEEDIT_REGION') ?? 'EU_EES',
+    region: env('TIMEEDIT_REGION') || 'EU_EES',
     apiKey: required('TIMEEDIT_API_KEY'),
     roomTypeId: required('TIMEEDIT_ROOM_TYPE_ID'),
     fields: {

@@ -15,9 +15,9 @@ import { authenticate, findAll, TimeEditConfig } from './timeedit.ts';
 
 const env = (key: string) => Deno.env.get(key);
 const cfg = {
-  baseUrl: env('TIMEEDIT_BASE_URL') ?? 'https://api.timeedit.net/v1',
+  baseUrl: env('TIMEEDIT_BASE_URL') || 'https://api.timeedit.net/v1',
   orgId: env('TIMEEDIT_ORG_ID') ?? '',
-  region: env('TIMEEDIT_REGION') ?? 'EU_EES',
+  region: env('TIMEEDIT_REGION') || 'EU_EES',
   apiKey: env('TIMEEDIT_API_KEY') ?? '',
 } as TimeEditConfig;
 if (!cfg.orgId || !cfg.apiKey) throw new Error('Set TIMEEDIT_API_KEY and TIMEEDIT_ORG_ID');

@@ -17,6 +17,9 @@ const cfg = configFromEnv((k) => env[k]);
 
 Deno.test('config requires secrets', () => {
   assertEquals(cfg.region, 'EU_EES');
+  // An empty line in .env (as shipped in .env.example) means "use the default".
+  const blank = configFromEnv((k) => (k === 'TIMEEDIT_BASE_URL' || k === 'TIMEEDIT_REGION' ? '' : env[k]));
+  assertEquals([blank.baseUrl, blank.region], ['https://api.timeedit.net/v1', 'EU_EES']);
   let msg = '';
   try {
     configFromEnv(() => undefined);

@@ -60,6 +60,14 @@ same shape as `rooms` (without `bookingUrl`/`otherHalfId`). The app lists
 them as directory info, with no availability. Optional: a backend
 without such rooms returns `[]`.
 
+### Request: `{ "action": "courses", "group": "TKDAT-2" }`
+
+Not used by study rooms: the agila module's course lookup shares this
+function (one TimeEdit key, one deploy). See agila's
+docs/backend-contract.md. Response `200`: `[{ "code", "name" }]`, the
+courses of that programme year running today; `[]` for an unknown group.
+Optional: disabled when `TIMEEDIT_COURSE_TYPE_ID` is unset.
+
 ### Errors
 
 Any non-2xx status. The app shows its own error state with a retry and

@@ -5,6 +5,7 @@ import {
   configFromEnv,
   findAll,
   isStudentGroupRoom,
+  loadCourses,
   loadOpenAreas,
   loadReservations,
   loadRooms,
@@ -25,6 +26,13 @@ const env: Record<string, string> = {
   TIMEEDIT_FIELD_ROOM_KIND: '14',
   TIMEEDIT_FIELD_BOOKING_PAGE: '48',
   TIMEEDIT_FIELD_WHITEBOARD: '37',
+  TIMEEDIT_GROUP_TYPE_ID: '8',
+  TIMEEDIT_FIELD_GROUP_CODE: '34',
+  TIMEEDIT_COURSE_TYPE_ID: '10',
+  TIMEEDIT_FIELD_COURSE_CODE: '28',
+  TIMEEDIT_FIELD_COURSE_NAME: '16',
+  TIMEEDIT_FIELD_COURSE_START: '29',
+  TIMEEDIT_FIELD_COURSE_END: '30',
 };
 
 /** A TimeEdit room object shaped like Chalmers' data. */
@@ -184,4 +192,50 @@ Deno.test('handler rejects bad input before calling TimeEdit', async () => {
     400,
   );
   assertEquals((await handle(new Request('http://x'))).status, 405);
+  assertEquals((await post({ action: 'courses' })).status, 400);
+  assertEquals((await post({ action: 'courses', group: 'cid jakobah' })).status, 400);
+});
+
+Deno.test('loadCourses: current courses of the group, no GU or finished instances, no staff', async () => {
+  const course = (id: number, code: string, name: string, start = '', end = '') => ({
+    id,
+    fields: [
+      { fieldId: 28, values: [code] },
+      { fieldId: 16, values: [name] },
+      { fieldId: 29, values: [start] },
+      { fieldId: 30, values: [end] },
+    ],
+  });
+  const bodies: any[] = [];
+  const fn = (async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname.replace('/v1', '');
+    const body = JSON.parse(init.body as string);
+    bodies.push({ path, body });
+    const results =
+      path === '/reservations/find'
+        ? [{ begin: 0, end: 0, objects: [
+            { objectId: 501, typeId: 10 }, { objectId: 502, typeId: 10 },
+            { objectId: 503, typeId: 10 }, { objectId: 504, typeId: 10 },
+            { objectId: 77, typeId: 3 }, // staff: must not be looked up
+          ] }]
+        : body.typeId === 8
+        ? [{ id: 935, fields: [{ fieldId: 34, values: ['TKDAT-2'] }] },
+           { id: 957, fields: [{ fieldId: 34, values: ['TKDAT-1'] }] }]
+        : [
+            course(501, 'TIF085', 'Fysik för ingenjörer', '2026-11-02', '2027-01-17'),
+            course(502, 'DAT038', 'Datastrukturer och algoritmer', '2026-11-02', '2027-01-17'),
+            course(503, 'DIT183GU-1', 'Datastrukturer och algoritmer'), // GU, no dates
+            course(504, 'DAT395', 'Grundläggande programutveckling', '2026-08-31', '2026-11-01'),
+          ];
+    return new Response(JSON.stringify({ results, totalPages: 1 }));
+  }) as typeof fetch;
+
+  const courses = await loadCourses(cfg, 'tok', 'TKDAT-2', new Date('2026-12-15T12:00:00Z'), fn);
+  assertEquals(courses, [
+    { code: 'DAT038', name: 'Datastrukturer och algoritmer' },
+    { code: 'TIF085', name: 'Fysik för ingenjörer' },
+  ]);
+  assertEquals(bodies[1].body.searchObjects, [{ objectId: 935, typeId: 8 }]);
+  assertEquals(bodies[2].body.ids, [501, 502, 503, 504]); // not 77
+  assertEquals(await loadCourses(cfg, 'tok', 'NOPE-9', new Date(), fn), []);
 });

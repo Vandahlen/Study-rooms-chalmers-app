@@ -31,6 +31,11 @@ export interface TimeEditReservation {
   end: string;
 }
 
+export interface TimeEditCourse {
+  code: string;
+  name: string;
+}
+
 export interface TimeEditConfig {
   baseUrl: string;
   orgId: string;
@@ -54,6 +59,16 @@ export interface TimeEditConfig {
      * a "whiteboard" entry counts. Without it every room reports none.
      */
     whiteboard?: string;
+  };
+  /** Course lookup by programme group; undefined = not configured. */
+  courses?: {
+    groupTypeId: number;
+    groupCodeField: string;
+    courseTypeId: number;
+    codeField: string;
+    nameField: string;
+    startField: string;
+    endField: string;
   };
 }
 
@@ -84,6 +99,17 @@ export function configFromEnv(env: Env): TimeEditConfig {
       bookingPage: env('TIMEEDIT_FIELD_BOOKING_PAGE') || undefined,
       whiteboard: env('TIMEEDIT_FIELD_WHITEBOARD') || undefined,
     },
+    courses: env('TIMEEDIT_COURSE_TYPE_ID')
+      ? {
+          groupTypeId: Number(required('TIMEEDIT_GROUP_TYPE_ID')),
+          groupCodeField: required('TIMEEDIT_FIELD_GROUP_CODE'),
+          courseTypeId: Number(required('TIMEEDIT_COURSE_TYPE_ID')),
+          codeField: required('TIMEEDIT_FIELD_COURSE_CODE'),
+          nameField: required('TIMEEDIT_FIELD_COURSE_NAME'),
+          startField: required('TIMEEDIT_FIELD_COURSE_START'),
+          endField: required('TIMEEDIT_FIELD_COURSE_END'),
+        }
+      : undefined,
   };
 }
 
@@ -266,4 +292,63 @@ export async function loadReservations(
     fetchFn,
   );
   return mapReservations(reservations, new Set(rooms.map((o) => String(o.id))));
+}
+
+const COURSE_LOOKAHEAD_DAYS = 28;
+
+/**
+ * Current courses of a programme group ("TKDAT-2" = Datateknik, year 2):
+ * the course instances on the group's bookings in the next 4 weeks,
+ * kept only if today falls between their start and end dates. That rule
+ * also drops co-scheduled GU instances, which carry no dates.
+ * Public schedule data only: no Student or Person objects are read, and
+ * staff objects on the same bookings are ignored.
+ */
+// ponytail: one programme group = one year's common courses; electives
+// booked without the group are missed. A per-student list needs the
+// student's own registrations (personal data, server-side session check).
+export async function loadCourses(
+  cfg: TimeEditConfig,
+  token: string,
+  groupCode: string,
+  now: Date,
+  fetchFn: Fetch = fetch,
+): Promise<TimeEditCourse[]> {
+  const c = cfg.courses;
+  if (!c) throw new Error('Course lookup not configured');
+  const groups: TimeEditObject[] = await findAll(
+    cfg, token, '/objects/find', { typeId: c.groupTypeId, active: true }, fetchFn,
+  );
+  const group = groups.find((g) => fieldValue(g, c.groupCodeField) === groupCode);
+  if (!group) return [];
+
+  const start = Math.floor(now.getTime() / 1000);
+  const reservations: TimeEditApiReservation[] = await findAll(
+    cfg,
+    token,
+    '/reservations/find',
+    {
+      date: { startDate: start, endDate: start + COURSE_LOOKAHEAD_DAYS * 86400 },
+      searchObjects: [{ objectId: group.id, typeId: c.groupTypeId }],
+    },
+    fetchFn,
+  );
+  const ids = [...new Set(reservations.flatMap((r) =>
+    (r.objects ?? []).filter((o) => Number(o.typeId) === c.courseTypeId).map((o) => Number(o.objectId))
+  ))];
+  if (ids.length === 0) return [];
+
+  const instances: TimeEditObject[] = await findAll(
+    cfg, token, '/objects/find', { typeId: c.courseTypeId, ids }, fetchFn,
+  );
+  const today = now.toISOString().slice(0, 10);
+  const byCode = new Map<string, TimeEditCourse>();
+  for (const o of instances) {
+    const code = fieldValue(o, c.codeField);
+    const from = fieldValue(o, c.startField);
+    const to = fieldValue(o, c.endField);
+    if (!code || !from || !to || today < from || today > to) continue;
+    byCode.set(code, { code, name: fieldValue(o, c.nameField) ?? code });
+  }
+  return [...byCode.values()].sort((a, b) => a.code.localeCompare(b.code));
 }

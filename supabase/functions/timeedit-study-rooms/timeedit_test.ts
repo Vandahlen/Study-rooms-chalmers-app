@@ -7,6 +7,7 @@ import {
   isStudentGroupRoom,
   loadCourses,
   loadGroupBuildings,
+  loadLastClassEnd,
   loadOpenAreas,
   loadReservations,
   loadRooms,
@@ -196,6 +197,11 @@ Deno.test('handler rejects bad input before calling TimeEdit', async () => {
   assertEquals((await post({ action: 'courses' })).status, 400);
   assertEquals((await post({ action: 'courses', group: 'cid jakobah' })).status, 400);
   assertEquals((await post({ action: 'buildings' })).status, 400);
+  assertEquals((await post({ action: 'lastClass', group: 'TKDAT-2' })).status, 400); // no window
+  assertEquals(
+    (await post({ action: 'lastClass', from: '2026-12-14T00:00:00Z', to: '2026-12-21T00:00:00Z' })).status,
+    400, // no group
+  );
 });
 
 Deno.test('loadCourses: current courses of the group, no GU or finished instances, no staff', async () => {
@@ -264,4 +270,34 @@ Deno.test('loadGroupBuildings ranks the group\'s buildings by bookings', async (
 
   assertEquals(await loadGroupBuildings(cfg, 'tok', 'TKDAT-2', new Date(), fn), ['Fysik-Huset', 'EDIT-huset']);
   assertEquals(bodies[2].body, { typeId: 4, ids: [1, 2, 3], page: 1, limit: 1000 }); // no staff id
+});
+
+Deno.test('loadLastClassEnd returns the latest booking end inside the window, or null', async () => {
+  const sec = (iso: string) => Date.parse(iso) / 1000;
+  const fn = (async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname.replace('/v1', '');
+    const body = JSON.parse(init.body as string);
+    const results =
+      path === '/reservations/find'
+        ? [
+            { begin: sec('2026-12-17T08:00:00Z'), end: sec('2026-12-17T10:00:00Z'), objects: [] },
+            { begin: sec('2026-12-18T11:00:00Z'), end: sec('2026-12-18T13:00:00Z'), objects: [] },
+            // overlaps the window end: not "this week's" last class
+            { begin: sec('2026-12-20T22:00:00Z'), end: sec('2026-12-21T01:00:00Z'), objects: [] },
+          ].filter((r) => r.end > body.date.startDate && r.begin < body.date.endDate)
+        : body.typeId === 8
+        ? [{ id: 935, fields: [{ fieldId: 34, values: ['TKDAT-2'] }] }]
+        : [];
+    return new Response(JSON.stringify({ results, totalPages: 1 }));
+  }) as typeof fetch;
+  const from = new Date('2026-12-14T00:00:00Z');
+  const to = new Date('2026-12-21T00:00:00Z');
+
+  assertEquals(await loadLastClassEnd(cfg, 'tok', 'TKDAT-2', from, to, fn), '2026-12-18T13:00:00.000Z');
+  assertEquals(await loadLastClassEnd(cfg, 'tok', 'NOPE-1', from, to, fn), undefined);
+  // the window's only booking overlaps its end -> no class this week
+  assertEquals(
+    await loadLastClassEnd(cfg, 'tok', 'TKDAT-2', new Date('2026-12-20T00:00:00Z'), to, fn),
+    null,
+  );
 });

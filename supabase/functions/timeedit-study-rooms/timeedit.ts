@@ -295,6 +295,7 @@ export async function loadReservations(
 }
 
 const COURSE_LOOKAHEAD_DAYS = 28;
+const lookahead = (now: Date) => new Date(now.getTime() + COURSE_LOOKAHEAD_DAYS * 86400_000);
 
 /**
  * Current courses of a programme group ("TKDAT-2" = Datateknik, year 2):
@@ -307,28 +308,31 @@ const COURSE_LOOKAHEAD_DAYS = 28;
 // ponytail: one programme group = one year's common courses; electives
 // booked without the group are missed. A per-student list needs the
 // student's own registrations (personal data, server-side session check).
-/** The programme group's bookings over the next 4 weeks ([] if unknown). */
+/** The programme group's bookings in [from, to]; null if the group is unknown. */
 async function findGroupReservations(
   cfg: TimeEditConfig,
   token: string,
   groupCode: string,
-  now: Date,
+  from: Date,
+  to: Date,
   fetchFn: Fetch,
-): Promise<TimeEditApiReservation[]> {
+): Promise<TimeEditApiReservation[] | null> {
   const c = cfg.courses;
   if (!c) throw new Error('Programme group lookup not configured');
   const groups: TimeEditObject[] = await findAll(
     cfg, token, '/objects/find', { typeId: c.groupTypeId, active: true }, fetchFn,
   );
   const group = groups.find((g) => fieldValue(g, c.groupCodeField) === groupCode);
-  if (!group) return [];
-  const start = Math.floor(now.getTime() / 1000);
+  if (!group) return null;
   return findAll(
     cfg,
     token,
     '/reservations/find',
     {
-      date: { startDate: start, endDate: start + COURSE_LOOKAHEAD_DAYS * 86400 },
+      date: {
+        startDate: Math.floor(from.getTime() / 1000),
+        endDate: Math.ceil(to.getTime() / 1000),
+      },
       searchObjects: [{ objectId: group.id, typeId: c.groupTypeId }],
     },
     fetchFn,
@@ -350,7 +354,7 @@ export async function loadCourses(
 ): Promise<TimeEditCourse[]> {
   const c = cfg.courses;
   if (!c) throw new Error('Course lookup not configured');
-  const reservations = await findGroupReservations(cfg, token, groupCode, now, fetchFn);
+  const reservations = (await findGroupReservations(cfg, token, groupCode, now, lookahead(now), fetchFn)) ?? [];
   const ids = objectIdsOfType(reservations, c.courseTypeId);
   if (ids.length === 0) return [];
 
@@ -381,7 +385,7 @@ export async function loadGroupBuildings(
   now: Date,
   fetchFn: Fetch = fetch,
 ): Promise<string[]> {
-  const reservations = await findGroupReservations(cfg, token, groupCode, now, fetchFn);
+  const reservations = (await findGroupReservations(cfg, token, groupCode, now, lookahead(now), fetchFn)) ?? [];
   const roomType = Number(cfg.roomTypeId);
   const ids = objectIdsOfType(reservations, roomType);
   if (ids.length === 0) return [];
@@ -397,4 +401,23 @@ export async function loadGroupBuildings(
     }
   }
   return [...count].sort((a, b) => b[1] - a[1]).map(([b]) => b);
+}
+
+/**
+ * End of the programme group's last booking in [from, to] (e.g. this
+ * week): null if it has none, undefined if the group is unknown. Used to
+ * time the weekly evaluation.
+ */
+export async function loadLastClassEnd(
+  cfg: TimeEditConfig,
+  token: string,
+  groupCode: string,
+  from: Date,
+  to: Date,
+  fetchFn: Fetch = fetch,
+): Promise<string | null | undefined> {
+  const reservations = await findGroupReservations(cfg, token, groupCode, from, to, fetchFn);
+  if (!reservations) return undefined;
+  const end = Math.max(...reservations.map((r) => r.end).filter((e) => e * 1000 <= to.getTime()));
+  return Number.isFinite(end) ? toIso(end) : null;
 }

@@ -115,9 +115,10 @@ npm run typecheck  # tsc --noEmit
 
 ## Known gaps / extension points
 
-- **Program-based building sort** ("sortera beroende på var olika
-  program oftare håller hus") is not implemented - it needs a
-  building↔program mapping that doesn't exist as data yet.
+- **Program-based building sort** - pass `programme={{ programme:
+  'TKDAT', year: 2 }}` (the code, not the name) and rooms in the 3
+  buildings that programme year is taught in most (from TimeEdit, next 4
+  weeks) come first. Not "near my next lecture"; electives aren't counted.
 - **TimeEdit** - verified against Chalmers' production API (the key
   doesn't work on the test environment). Lists the 134 group rooms on
   student booking pages, and the 110 "Grupprum först till kvarn" rooms

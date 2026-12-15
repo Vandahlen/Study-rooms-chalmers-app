@@ -40,7 +40,11 @@ function StudyRoomsExample(): React.JSX.Element {
       <ChalmersBackground>
       <I18nProvider>
         <SafeAreaView style={styles.safeArea}>
-          <StudyRoomsScreen repository={repository} />
+          <StudyRoomsScreen
+            repository={repository}
+            // Demo value: the host passes the signed-in student's programme code and year.
+            programme={{ programme: 'TKDAT', year: 2 }}
+          />
         </SafeAreaView>
       </I18nProvider>
       </ChalmersBackground>

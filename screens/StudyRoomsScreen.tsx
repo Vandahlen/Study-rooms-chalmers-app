@@ -9,7 +9,7 @@ import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native';
 import { ChalmersText, ChalmersButton, spacing, useTheme } from 'kar-ui-kit';
 import { useI18n } from '../i18n/I18nContext';
 import { useStudyRooms } from '../hooks/useStudyRooms';
-import { IStudyRoomRepository, StudyRoom } from '../types/studyRoom';
+import { IStudyRoomRepository, ProgrammeGroup, StudyRoom } from '../types/studyRoom';
 import RoomCard from '../components/RoomCard';
 import TabSwitcher from '../components/TabSwitcher';
 import FilterBar from '../components/FilterBar';
@@ -22,9 +22,14 @@ export interface StudyRoomsScreenProps {
    * fetch effect in `useStudyRooms` will re-trigger on every render.
    */
   repository: IStudyRoomRepository;
+  /**
+   * The student's programme year (code, not name). Rooms in the
+   * buildings it is taught in are listed first. Omit to skip.
+   */
+  programme?: ProgrammeGroup | null;
 }
 
-const StudyRoomsScreen: React.FC<StudyRoomsScreenProps> = ({ repository }) => {
+const StudyRoomsScreen: React.FC<StudyRoomsScreenProps> = ({ repository, programme }) => {
   const theme = useTheme();
   const { t } = useI18n();
   const {
@@ -38,8 +43,9 @@ const StudyRoomsScreen: React.FC<StudyRoomsScreenProps> = ({ repository }) => {
     sortOrder,
     setSortOrder,
     visibleRooms,
+    nearProgramme,
     reload,
-  } = useStudyRooms({ repository });
+  } = useStudyRooms({ repository, programme });
 
   return (
     <View style={styles.container}>
@@ -83,7 +89,9 @@ const StudyRoomsScreen: React.FC<StudyRoomsScreenProps> = ({ repository }) => {
       <FlatList
         data={visibleRooms}
         keyExtractor={(room: StudyRoom) => room.id}
-        renderItem={({ item }) => <RoomCard room={item} />}
+        renderItem={({ item }) => (
+          <RoomCard room={item} nearProgramme={nearProgramme.has(item.building)} />
+        )}
         contentContainerStyle={styles.list}
       />
     </View>

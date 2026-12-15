@@ -6,13 +6,15 @@
  * holds no business logic of its own.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { IStudyRoomRepository, StudyRoom } from '../types/studyRoom';
+import { IStudyRoomRepository, ProgrammeGroup, StudyRoom } from '../types/studyRoom';
 import {
   DEFAULT_ROOM_FILTERS,
   RoomFilters,
   SortOrder,
   filterRooms,
+  programmeBuildingsFirst,
   sortRoomsBy,
+  topProgrammeBuildings,
 } from '../services/roomFilters';
 
 export type LoadState = 'loading' | 'ready' | 'error';
@@ -27,14 +29,33 @@ export interface UseStudyRoomsArgs {
    * effect, which triggers a re-render, in an infinite loop.
    */
   repository: IStudyRoomRepository;
+  /** When set, rooms in this programme year's buildings are listed first. */
+  programme?: ProgrammeGroup | null;
 }
 
-export function useStudyRooms({ repository }: UseStudyRoomsArgs) {
+export function useStudyRooms({ repository, programme }: UseStudyRoomsArgs) {
   const [loadState, setLoadState] = useState<LoadState>('loading');
   const [rooms, setRooms] = useState<StudyRoom[]>([]);
   const [tab, setTab] = useState<RoomTab>('bookable');
   const [filters, setFilters] = useState<RoomFilters>(DEFAULT_ROOM_FILTERS);
   const [sortOrder, setSortOrder] = useState<SortOrder>('longest');
+  const [programmeBuildings, setProgrammeBuildings] = useState<string[]>([]);
+  const code = programme?.programme ?? null;
+  const year = programme?.year ?? null;
+
+  useEffect(() => {
+    setProgrammeBuildings([]);
+    if (!code || year === null || !repository.getProgrammeBuildings) return;
+    let current = true;
+    // A failed lookup just means no programme sort; the list still works.
+    repository
+      .getProgrammeBuildings({ programme: code, year })
+      .then((b) => current && setProgrammeBuildings(b))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [repository, code, year]);
 
   const load = useCallback(async () => {
     setLoadState('loading');
@@ -67,8 +88,12 @@ export function useStudyRooms({ repository }: UseStudyRoomsArgs) {
     const wantBookable = tab === 'bookable';
     const scoped = rooms.filter((room) => room.bookable === wantBookable);
     const filtered = filterRooms(scoped, filters);
-    return wantBookable ? sortRoomsBy(filtered, sortOrder) : filtered;
-  }, [rooms, tab, filters, sortOrder]);
+    const sorted = wantBookable ? sortRoomsBy(filtered, sortOrder) : filtered;
+    return programmeBuildingsFirst(sorted, programmeBuildings);
+  }, [rooms, tab, filters, sortOrder, programmeBuildings]);
+
+  /** Buildings whose rooms get the "near your programme" tag. */
+  const nearProgramme = useMemo(() => topProgrammeBuildings(programmeBuildings), [programmeBuildings]);
 
   return {
     loadState,
@@ -81,6 +106,7 @@ export function useStudyRooms({ repository }: UseStudyRoomsArgs) {
     sortOrder,
     setSortOrder,
     visibleRooms,
+    nearProgramme,
     reload: load,
   };
 }

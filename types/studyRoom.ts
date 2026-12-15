@@ -34,4 +34,16 @@ export interface StudyRoom {
  */
 export interface IStudyRoomRepository {
   getRooms(): Promise<StudyRoom[]>;
+  /**
+   * Optional: buildings the programme year is taught in, most used first.
+   * Without it, rooms aren't sorted by programme.
+   */
+  getProgrammeBuildings?(group: ProgrammeGroup): Promise<string[]>;
+}
+
+/** The student's programme and year, e.g. { programme: 'TKDAT', year: 2 }. */
+export interface ProgrammeGroup {
+  /** Chalmers programme code, e.g. "TKDAT" (not its name). */
+  programme: string;
+  year: number;
 }

@@ -65,3 +65,6 @@ yarn-error.log
 # Secrets: TimeEdit key etc. (the deployed function reads Supabase secrets)
 .env
 supabase/functions/.env
+
+# Supabase CLI local state (created by login/deploy)
+supabase/.temp/

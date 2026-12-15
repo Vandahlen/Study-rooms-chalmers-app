@@ -1,18 +1,36 @@
 // deno test supabase/functions/timeedit-study-rooms
 // (named *_test.ts so jest's *.test.ts pattern leaves it to Deno)
 import { assertEquals, assertRejects } from 'jsr:@std/assert@1';
-import { configFromEnv, findAll, loadReservations, mapRoom } from './timeedit.ts';
+import { configFromEnv, findAll, isStudentGroupRoom, loadReservations, loadRooms, mapRoom } from './timeedit.ts';
 import { handle } from './index.ts';
 
 const env: Record<string, string> = {
   TIMEEDIT_ORG_ID: 'org1',
   TIMEEDIT_API_KEY: 'secret-key',
-  TIMEEDIT_ROOM_TYPE_ID: '7',
-  TIMEEDIT_FIELD_NAME: '10',
-  TIMEEDIT_FIELD_BUILDING: '11',
-  TIMEEDIT_FIELD_CAPACITY: '12',
-  TIMEEDIT_FIELD_WHITEBOARD: '13',
+  // Chalmers' real ids, as found by discover.ts
+  TIMEEDIT_ROOM_TYPE_ID: '4',
+  TIMEEDIT_GROUP_ROOM_KINDS: 'Grupprum, Grupprum + Datorer',
+  TIMEEDIT_FIELD_NAME: '7',
+  TIMEEDIT_FIELD_BUILDING: '38',
+  TIMEEDIT_FIELD_CAPACITY: '41',
+  TIMEEDIT_FIELD_ROOM_KIND: '14',
+  TIMEEDIT_FIELD_BOOKING_PAGE: '48',
+  TIMEEDIT_FIELD_WHITEBOARD: '37',
 };
+
+/** A TimeEdit room object shaped like Chalmers' data. */
+const roomObj = (id: number, kind: string, bookingPage: string[], equipment: string[] = []) => ({
+  id,
+  types: [14], // "Hel lokal": the subtype each room object actually carries
+  fields: [
+    { fieldId: 7, values: [`R${id}`] },
+    { fieldId: 38, values: ['Kuggen'] },
+    { fieldId: 41, values: ['6'] },
+    { fieldId: 14, values: [kind] },
+    { fieldId: 48, values: bookingPage },
+    { fieldId: 37, values: equipment },
+  ],
+});
 const cfg = configFromEnv((k) => env[k]);
 
 Deno.test('config requires secrets', () => {
@@ -29,20 +47,20 @@ Deno.test('config requires secrets', () => {
   assertEquals(msg, 'Missing secret TIMEEDIT_ORG_ID');
 });
 
-Deno.test('mapRoom reads custom fields by id', () => {
-  const room = mapRoom(
-    {
-      id: 42,
-      fields: [
-        { fieldId: 10, values: ['EG-3213'] },
-        { fieldId: 11, values: ['EDIT-huset'] },
-        { fieldId: 12, values: ['6'] },
-        { fieldId: 13, values: ['true'] },
-      ],
-    },
-    cfg.fields,
-  );
-  assertEquals(room, { id: '42', name: 'EG-3213', building: 'EDIT-huset', capacity: 6, hasWhiteboard: true });
+Deno.test('mapRoom reads custom fields and finds a whiteboard in the equipment list', () => {
+  const room = mapRoom(roomObj(42, 'Grupprum', [], ['digital skärm', 'Whiteboard']), cfg.fields);
+  assertEquals(room, { id: '42', name: 'R42', building: 'Kuggen', capacity: 6, hasWhiteboard: true });
+  assertEquals(mapRoom(roomObj(43, 'Grupprum', [], ['Krittavlor']), cfg.fields).hasWhiteboard, false);
+});
+
+Deno.test('only group rooms on a student booking page are kept', () => {
+  const kept = (o: ReturnType<typeof roomObj>) => isStudentGroupRoom(o, cfg);
+  assertEquals(kept(roomObj(1, 'Grupprum', ['Bokning lokaler normal (stud)'])), true);
+  assertEquals(kept(roomObj(2, 'Grupprum + Datorer', ['Bokning lokaler biblioteken (stud)'])), true);
+  assertEquals(kept(roomObj(3, 'Grupprum', ['Bokning lokaler personal (anst)'])), false); // staff only
+  assertEquals(kept(roomObj(4, 'Grupprum', [])), false); // not bookable
+  assertEquals(kept(roomObj(5, 'Hörsal', ['Bokning lokaler normal (stud)'])), false); // lecture hall
+  assertEquals(kept(roomObj(6, 'Grupprum först till kvarn', [])), false); // first-come, not booked
 });
 
 /** Fake TimeEdit: answers by path, records request bodies. */
@@ -71,9 +89,26 @@ Deno.test('findAll follows every page', async () => {
   assertEquals(calls.map((c) => c.body.page), [1, 2]);
 });
 
-Deno.test('loadReservations searches room objects and keeps only room entries', async () => {
+Deno.test('loadRooms returns only student group rooms', async () => {
+  const { fn } = fakeFetch({
+    '/objects/find': [{
+      results: [roomObj(1, 'Grupprum', ['Bokning lokaler normal (stud)']), roomObj(2, 'Hörsal', [])],
+      totalPages: 1,
+    }],
+  });
+  assertEquals((await loadRooms(cfg, 'tok', fn)).map((r) => r.id), ['1']);
+});
+
+Deno.test('loadReservations searches the group rooms by their own type and matches by id', async () => {
   const { fn, calls } = fakeFetch({
-    '/objects/find': [{ results: [{ id: 1 }, { id: 2 }], totalPages: 1 }],
+    '/objects/find': [{
+      results: [
+        roomObj(1, 'Grupprum', ['Bokning lokaler normal (stud)']),
+        roomObj(2, 'Grupprum', ['Bokning lokaler normal (stud)']),
+        roomObj(3, 'Hörsal', []),
+      ],
+      totalPages: 1,
+    }],
     '/reservations/find': [
       {
         results: [
@@ -81,7 +116,7 @@ Deno.test('loadReservations searches room objects and keeps only room entries', 
             begin: 1789552800, // 2026-09-16T10:00:00Z
             end: 1789556400,
             objects: [
-              { objectId: 1, typeId: 7 },
+              { objectId: 1, typeId: 14 }, // carries the subtype, not 4
               { objectId: 99, typeId: 3 }, // a teacher, not a room
             ],
           },
@@ -100,8 +135,8 @@ Deno.test('loadReservations searches room objects and keeps only room entries', 
   const search = calls.find((c) => c.path === '/reservations/find')!.body;
   assertEquals(search.date, { startDate: 1789545600, endDate: 1789595999 });
   assertEquals(search.searchObjects, [
-    { objectId: 1, typeId: 7 },
-    { objectId: 2, typeId: 7 },
+    { objectId: 1, typeId: 14 },
+    { objectId: 2, typeId: 14 },
   ]);
 });
 

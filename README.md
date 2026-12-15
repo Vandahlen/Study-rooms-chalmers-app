@@ -85,14 +85,14 @@ and returns only mapped rooms/reservations.
 Setup, once:
 
 1. `cp supabase/functions/.env.example supabase/functions/.env` and fill
-   in `TIMEEDIT_API_KEY` + `TIMEEDIT_ORG_ID` (the org id comes from
-   TimeEdit). The file is gitignored.
-2. Find Chalmers' room type and field ids (they're per-organization):
+   in `TIMEEDIT_API_KEY`. Chalmers' organization id and field ids are
+   already in the example. The file is gitignored.
+2. Optional, to re-check the ids or set up another site:
    ```bash
    deno run --allow-net --allow-env --env-file=supabase/functions/.env supabase/functions/timeedit-study-rooms/discover.ts
    ```
-   Put the room type id in `TIMEEDIT_ROOM_TYPE_ID`, run again, and fill
-   in the `TIMEEDIT_FIELD_*` ids from the printed field list.
+   It lists the object types; set `TIMEEDIT_ROOM_TYPE_ID` and run again
+   to list that type's fields.
 3. Deploy to the shared Supabase project:
    ```bash
    npx supabase secrets set --env-file supabase/functions/.env --project-ref <ref>
@@ -118,10 +118,12 @@ npm run typecheck  # tsc --noEmit
 - **Program-based building sort** ("sortera beroende på var olika
   program oftare håller hus") is not implemented - it needs a
   building↔program mapping that doesn't exist as data yet.
-- **TimeEdit not yet run against the real API** - built from the docs
-  only. Two assumptions to confirm on first run: reservation
-  `begin`/`end` are UNIX *seconds*, and `bookingUrl` / shared-room halves
-  (`otherHalfId`) aren't mapped from TimeEdit yet.
+- **TimeEdit** - verified against Chalmers' production API (the key
+  doesn't work on the test environment). Lists the 134 group rooms on
+  student booking pages. Not mapped yet: `bookingUrl` (TimeEdit has no
+  per-room booking link), shared-room halves (only 13 room halves exist),
+  and the 110 "Grupprum först till kvarn" rooms, which could replace the
+  static open areas list.
 - **Live occupancy for open study areas** - nothing currently tracks
   first-come space occupancy, so the "Open areas" tab is static
   directory info (building/size/whiteboard) only.

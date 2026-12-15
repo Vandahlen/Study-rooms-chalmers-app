@@ -37,11 +37,20 @@ export interface TimeEditConfig {
   region: string;
   apiKey: string;
   roomTypeId: string;
+  /** Values of the room-kind field that count as group rooms. */
+  groupRoomKinds: string[];
   fields: {
     name: string;
     building: string;
     capacity: string;
-    /** Optional: without it every room reports no whiteboard. */
+    /** Room kind ("Lokaltyp" at Chalmers), filtered by groupRoomKinds. */
+    kind: string;
+    /** Optional booking-page field; when set, only student-bookable rooms are kept. */
+    bookingPage?: string;
+    /**
+     * Optional: a checkbox field, or a multi-value equipment list in which
+     * a "whiteboard" entry counts. Without it every room reports none.
+     */
     whiteboard?: string;
   };
 }
@@ -60,11 +69,14 @@ export function configFromEnv(env: Env): TimeEditConfig {
     region: env('TIMEEDIT_REGION') || 'EU_EES',
     apiKey: required('TIMEEDIT_API_KEY'),
     roomTypeId: required('TIMEEDIT_ROOM_TYPE_ID'),
+    groupRoomKinds: required('TIMEEDIT_GROUP_ROOM_KINDS').split(',').map((k) => k.trim()),
     fields: {
       name: required('TIMEEDIT_FIELD_NAME'),
       building: required('TIMEEDIT_FIELD_BUILDING'),
       capacity: required('TIMEEDIT_FIELD_CAPACITY'),
-      whiteboard: env('TIMEEDIT_FIELD_WHITEBOARD'),
+      kind: required('TIMEEDIT_FIELD_ROOM_KIND'),
+      bookingPage: env('TIMEEDIT_FIELD_BOOKING_PAGE') || undefined,
+      whiteboard: env('TIMEEDIT_FIELD_WHITEBOARD') || undefined,
     },
   };
 }
@@ -123,23 +135,41 @@ export async function findAll(
 
 interface TimeEditObject {
   id: number;
+  types?: (number | string)[];
   fields?: { fieldId: number | string; values: string[] }[];
 }
 
-function fieldValue(obj: TimeEditObject, fieldId: string | undefined): string | undefined {
-  if (!fieldId) return undefined;
-  return obj.fields?.find((f) => String(f.fieldId) === fieldId)?.values?.[0];
+function fieldValues(obj: TimeEditObject, fieldId: string | undefined): string[] {
+  if (!fieldId) return [];
+  return obj.fields?.find((f) => String(f.fieldId) === fieldId)?.values ?? [];
 }
 
+const fieldValue = (obj: TimeEditObject, fieldId: string | undefined) =>
+  fieldValues(obj, fieldId)[0];
+
 export function mapRoom(obj: TimeEditObject, fields: TimeEditConfig['fields']): TimeEditRoom {
-  const whiteboard = fieldValue(obj, fields.whiteboard)?.toLowerCase();
+  const whiteboard = fieldValues(obj, fields.whiteboard).some((v) =>
+    /^(true|1|yes)$|whiteboard/i.test(v.trim()),
+  );
   return {
     id: String(obj.id),
     name: fieldValue(obj, fields.name) ?? String(obj.id),
     building: fieldValue(obj, fields.building) ?? '',
     capacity: Number(fieldValue(obj, fields.capacity)) || 0,
-    hasWhiteboard: whiteboard === 'true' || whiteboard === '1' || whiteboard === 'yes',
+    hasWhiteboard: whiteboard,
   };
+}
+
+/**
+ * Group rooms students can book: room kind is one of groupRoomKinds and,
+ * when a booking-page field is configured, it names a student page.
+ */
+// ponytail: "(stud)" is how Chalmers names its student booking pages
+// ("Bokning lokaler normal (stud)"). Make it config if another site differs.
+export function isStudentGroupRoom(obj: TimeEditObject, cfg: TimeEditConfig): boolean {
+  if (!fieldValues(obj, cfg.fields.kind).some((k) => cfg.groupRoomKinds.includes(k))) return false;
+  if (!cfg.fields.bookingPage) return true;
+  return fieldValues(obj, cfg.fields.bookingPage).some((p) => p.includes('(stud)'));
 }
 
 interface TimeEditApiReservation {
@@ -152,27 +182,35 @@ interface TimeEditApiReservation {
 // unit; its examples are seconds. Switch to ms here if dates land in 1970.
 const toIso = (unix: number) => new Date(unix * 1000).toISOString();
 
-/** One entry per room a reservation occupies; non-room objects dropped. */
+/**
+ * One entry per listed room a reservation occupies. Matched on room id,
+ * not type: Chalmers' rooms are searched as type "Lokal" but each object
+ * is tagged with a subtype ("Hel lokal"), which is what reservations carry.
+ */
 export function mapReservations(
   reservations: TimeEditApiReservation[],
-  roomTypeId: string,
+  roomIds: Set<string>,
 ): TimeEditReservation[] {
   return reservations.flatMap((r) =>
     (r.objects ?? [])
-      .filter((o) => String(o.typeId) === roomTypeId)
+      .filter((o) => roomIds.has(String(o.objectId)))
       .map((o) => ({ roomId: String(o.objectId), start: toIso(r.begin), end: toIso(r.end) })),
   );
 }
 
-export async function loadRooms(cfg: TimeEditConfig, token: string, fetchFn: Fetch = fetch) {
-  const objects = await findAll(
+async function findGroupRooms(cfg: TimeEditConfig, token: string, fetchFn: Fetch) {
+  const objects: TimeEditObject[] = await findAll(
     cfg,
     token,
     '/objects/find',
     { typeId: Number(cfg.roomTypeId), active: true },
     fetchFn,
   );
-  return objects.map((o) => mapRoom(o, cfg.fields));
+  return objects.filter((o) => isStudentGroupRoom(o, cfg));
+}
+
+export async function loadRooms(cfg: TimeEditConfig, token: string, fetchFn: Fetch = fetch) {
+  return (await findGroupRooms(cfg, token, fetchFn)).map((o) => mapRoom(o, cfg.fields));
 }
 
 export async function loadReservations(
@@ -182,13 +220,7 @@ export async function loadReservations(
   to: Date,
   fetchFn: Fetch = fetch,
 ): Promise<TimeEditReservation[]> {
-  const rooms = await findAll(
-    cfg,
-    token,
-    '/objects/find',
-    { typeId: Number(cfg.roomTypeId), active: true, minimizeResult: true },
-    fetchFn,
-  );
+  const rooms = await findGroupRooms(cfg, token, fetchFn);
   if (rooms.length === 0) return [];
   const reservations = await findAll(
     cfg,
@@ -199,9 +231,12 @@ export async function loadReservations(
         startDate: Math.floor(from.getTime() / 1000),
         endDate: Math.ceil(to.getTime() / 1000),
       },
-      searchObjects: rooms.map((o) => ({ objectId: o.id, typeId: Number(cfg.roomTypeId) })),
+      searchObjects: rooms.map((o) => ({
+        objectId: o.id,
+        typeId: Number(o.types?.[0] ?? cfg.roomTypeId),
+      })),
     },
     fetchFn,
   );
-  return mapReservations(reservations, cfg.roomTypeId);
+  return mapReservations(reservations, new Set(rooms.map((o) => String(o.id))));
 }

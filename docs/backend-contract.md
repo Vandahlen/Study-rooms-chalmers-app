@@ -75,6 +75,13 @@ used first, where the programme group is taught in the next 4 weeks.
 Names must match the rooms' `building`. `[]` for an unknown group. The
 app lists rooms in the first 3 buildings first.
 
+### Request: `{ "action": "lastClass", "group": "TKDAT-2", "from": ISO, "to": ISO }`
+
+For agila's evaluation timing (see agila's docs/backend-contract.md).
+Response `200 { "end": ISO | null }`: end of the group's last booking
+that ends inside the window (at most 7 days + 1 hour), `null` without
+classes. `404` for an unknown group.
+
 ### Errors
 
 Any non-2xx status. The app shows its own error state with a retry and

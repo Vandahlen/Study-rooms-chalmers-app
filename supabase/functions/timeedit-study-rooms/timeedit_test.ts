@@ -1,0 +1,160 @@
+// deno test supabase/functions/timeedit-study-rooms
+// (named *_test.ts so jest's *.test.ts pattern leaves it to Deno)
+import { assertEquals, assertRejects } from 'jsr:@std/assert@1';
+import { configFromEnv, findAll, isStudentGroupRoom, loadReservations, loadRooms, mapRoom } from './timeedit.ts';
+import { handle } from './index.ts';
+
+const env: Record<string, string> = {
+  TIMEEDIT_ORG_ID: 'org1',
+  TIMEEDIT_API_KEY: 'secret-key',
+  // Chalmers' real ids, as found by discover.ts
+  TIMEEDIT_ROOM_TYPE_ID: '4',
+  TIMEEDIT_GROUP_ROOM_KINDS: 'Grupprum, Grupprum + Datorer',
+  TIMEEDIT_FIELD_NAME: '7',
+  TIMEEDIT_FIELD_BUILDING: '38',
+  TIMEEDIT_FIELD_CAPACITY: '41',
+  TIMEEDIT_FIELD_ROOM_KIND: '14',
+  TIMEEDIT_FIELD_BOOKING_PAGE: '48',
+  TIMEEDIT_FIELD_WHITEBOARD: '37',
+};
+
+/** A TimeEdit room object shaped like Chalmers' data. */
+const roomObj = (id: number, kind: string, bookingPage: string[], equipment: string[] = []) => ({
+  id,
+  types: [14], // "Hel lokal": the subtype each room object actually carries
+  fields: [
+    { fieldId: 7, values: [`R${id}`] },
+    { fieldId: 38, values: ['Kuggen'] },
+    { fieldId: 41, values: ['6'] },
+    { fieldId: 14, values: [kind] },
+    { fieldId: 48, values: bookingPage },
+    { fieldId: 37, values: equipment },
+  ],
+});
+const cfg = configFromEnv((k) => env[k]);
+
+Deno.test('config requires secrets', () => {
+  assertEquals(cfg.region, 'EU_EES');
+  // An empty line in .env (as shipped in .env.example) means "use the default".
+  const blank = configFromEnv((k) => (k === 'TIMEEDIT_BASE_URL' || k === 'TIMEEDIT_REGION' ? '' : env[k]));
+  assertEquals([blank.baseUrl, blank.region], ['https://api.timeedit.net/v1', 'EU_EES']);
+  let msg = '';
+  try {
+    configFromEnv(() => undefined);
+  } catch (e) {
+    msg = (e as Error).message;
+  }
+  assertEquals(msg, 'Missing secret TIMEEDIT_ORG_ID');
+});
+
+Deno.test('mapRoom reads custom fields and finds a whiteboard in the equipment list', () => {
+  const room = mapRoom(roomObj(42, 'Grupprum', [], ['digital skärm', 'Whiteboard']), cfg.fields);
+  assertEquals(room, { id: '42', name: 'R42', building: 'Kuggen', capacity: 6, hasWhiteboard: true });
+  assertEquals(mapRoom(roomObj(43, 'Grupprum', [], ['Krittavlor']), cfg.fields).hasWhiteboard, false);
+});
+
+Deno.test('only group rooms on a student booking page are kept', () => {
+  const kept = (o: ReturnType<typeof roomObj>) => isStudentGroupRoom(o, cfg);
+  assertEquals(kept(roomObj(1, 'Grupprum', ['Bokning lokaler normal (stud)'])), true);
+  assertEquals(kept(roomObj(2, 'Grupprum + Datorer', ['Bokning lokaler biblioteken (stud)'])), true);
+  assertEquals(kept(roomObj(3, 'Grupprum', ['Bokning lokaler personal (anst)'])), false); // staff only
+  assertEquals(kept(roomObj(4, 'Grupprum', [])), false); // not bookable
+  assertEquals(kept(roomObj(5, 'Hörsal', ['Bokning lokaler normal (stud)'])), false); // lecture hall
+  assertEquals(kept(roomObj(6, 'Grupprum först till kvarn', [])), false); // first-come, not booked
+});
+
+/** Fake TimeEdit: answers by path, records request bodies. */
+function fakeFetch(pages: Record<string, any[]>) {
+  const calls: { path: string; body: any }[] = [];
+  const fn = (async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname.replace('/v1', '');
+    const body = init.body ? JSON.parse(init.body as string) : undefined;
+    calls.push({ path, body });
+    const page = pages[path]?.[(body?.page ?? 1) - 1];
+    if (!page) return new Response('nope', { status: 500 });
+    return new Response(JSON.stringify(page));
+  }) as typeof fetch;
+  return { fn, calls };
+}
+
+Deno.test('findAll follows every page', async () => {
+  const { fn, calls } = fakeFetch({
+    '/objects/find': [
+      { results: [{ id: 1 }], page: 1, totalPages: 2 },
+      { results: [{ id: 2 }], page: 2, totalPages: 2 },
+    ],
+  });
+  const all = await findAll(cfg, 'tok', '/objects/find', { typeId: 7 }, fn);
+  assertEquals(all.map((o) => o.id), [1, 2]);
+  assertEquals(calls.map((c) => c.body.page), [1, 2]);
+});
+
+Deno.test('loadRooms returns only student group rooms', async () => {
+  const { fn } = fakeFetch({
+    '/objects/find': [{
+      results: [roomObj(1, 'Grupprum', ['Bokning lokaler normal (stud)']), roomObj(2, 'Hörsal', [])],
+      totalPages: 1,
+    }],
+  });
+  assertEquals((await loadRooms(cfg, 'tok', fn)).map((r) => r.id), ['1']);
+});
+
+Deno.test('loadReservations searches the group rooms by their own type and matches by id', async () => {
+  const { fn, calls } = fakeFetch({
+    '/objects/find': [{
+      results: [
+        roomObj(1, 'Grupprum', ['Bokning lokaler normal (stud)']),
+        roomObj(2, 'Grupprum', ['Bokning lokaler normal (stud)']),
+        roomObj(3, 'Hörsal', []),
+      ],
+      totalPages: 1,
+    }],
+    '/reservations/find': [
+      {
+        results: [
+          {
+            begin: 1789552800, // 2026-09-16T10:00:00Z
+            end: 1789556400,
+            objects: [
+              { objectId: 1, typeId: 14 }, // carries the subtype, not 4
+              { objectId: 99, typeId: 3 }, // a teacher, not a room
+            ],
+          },
+        ],
+        totalPages: 1,
+      },
+    ],
+  });
+  const from = new Date('2026-09-16T08:00:00Z');
+  const to = new Date('2026-09-16T21:59:59Z');
+  const res = await loadReservations(cfg, 'tok', from, to, fn);
+
+  assertEquals(res, [
+    { roomId: '1', start: '2026-09-16T10:00:00.000Z', end: '2026-09-16T11:00:00.000Z' },
+  ]);
+  const search = calls.find((c) => c.path === '/reservations/find')!.body;
+  assertEquals(search.date, { startDate: 1789545600, endDate: 1789595999 });
+  assertEquals(search.searchObjects, [
+    { objectId: 1, typeId: 14 },
+    { objectId: 2, typeId: 14 },
+  ]);
+});
+
+Deno.test('TimeEdit errors never echo the key', async () => {
+  const { fn } = fakeFetch({});
+  const err = await assertRejects(() => findAll(cfg, 'tok', '/objects/find', {}, fn));
+  assertEquals((err as Error).message, 'TimeEdit /v1/objects/find failed: 500');
+});
+
+const post = (body: unknown) =>
+  handle(new Request('http://x', { method: 'POST', body: JSON.stringify(body) }));
+
+Deno.test('handler rejects bad input before calling TimeEdit', async () => {
+  assertEquals((await post({ action: 'drop tables' })).status, 400);
+  assertEquals((await post({ action: 'reservations', from: 'x', to: 'y' })).status, 400);
+  assertEquals(
+    (await post({ action: 'reservations', from: '2026-09-01T00:00:00Z', to: '2026-10-01T00:00:00Z' })).status,
+    400,
+  );
+  assertEquals((await handle(new Request('http://x'))).status, 405);
+});

@@ -1,0 +1,70 @@
+# Study rooms: backend contract
+
+What a backend must provide so this module shows live free group rooms.
+The bundled Supabase function (`supabase/functions/timeedit-study-rooms`)
+is one implementation; any backend can replace it.
+
+There are two ways to plug in:
+
+- **Option A: implement this HTTP endpoint** and pass its URL and
+  headers to `createHttpTimeEditLoaders`. The module then works out which
+  rooms are free and until when.
+- **Option B: implement `IStudyRoomRepository` in the host**
+  (`getRooms(): Promise<StudyRoom[]>`, see `types/studyRoom.ts`) and skip
+  this endpoint.
+
+## Endpoint (option A)
+
+`POST <url>` with `Content-Type: application/json`. Any auth headers
+the backend needs are passed through unchanged.
+
+### Request: `{ "action": "rooms" }`
+
+Response `200`: every bookable group room.
+
+```json
+[
+  {
+    "id": "123",
+    "name": "EG-3213",
+    "building": "EDIT-huset",
+    "capacity": 6,
+    "hasWhiteboard": true,
+    "bookingUrl": "https://...",
+    "otherHalfId": "124"
+  }
+]
+```
+
+`bookingUrl` and `otherHalfId` are optional. `otherHalfId` is set only
+for shared rooms that are split into two bookable halves.
+
+### Request: `{ "action": "reservations", "from": ISO, "to": ISO }`
+
+Response `200`: every booking or lecture overlapping `[from, to]` in those
+rooms. If one booking occupies several rooms, it appears once per room.
+
+```json
+[
+  { "roomId": "123", "start": "2026-09-16T10:00:00.000Z", "end": "2026-09-16T12:00:00.000Z" }
+]
+```
+
+The app asks for "now until local midnight". The bundled function
+rejects windows longer than 7 days.
+
+### Errors
+
+Any non-2xx status. The app shows its own error state with a retry and
+never displays the body.
+
+## Rules the backend must enforce
+
+- **Secrets stay server-side.** The TimeEdit API key (or whatever the
+  source of room data is) never reaches the app.
+- **Read-only.** The endpoint only reads, and it returns no personal
+  data: no booker names, no course or student details.
+- **Rate limiting.** TimeEdit allows 20 requests/second per organization
+  across all its API keys, so a backend serving many students should
+  cache room lists and reservations briefly instead of calling TimeEdit
+  per app open.

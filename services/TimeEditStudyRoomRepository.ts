@@ -4,9 +4,10 @@
  * TimeEdit-backed IStudyRoomRepository, prepared ahead of API access.
  *
  * Split in two so only the TimeEdit-specific part is left to write:
- * - `loadRooms` / `loadReservations` (injected): call TimeEdit and map
- *   its response into the plain shapes below. Not written yet - the
- *   response format is unknown until the API docs arrive.
+ * - `loadRooms` / `loadReservations` (injected): fetch the plain shapes
+ *   below. `createHttpTimeEditLoaders` gets them from any backend that
+ *   implements docs/backend-contract.md (e.g. the bundled Supabase
+ *   `timeedit-study-rooms` edge function).
  * - `buildAvailableRooms` (done, tested): turns rooms + reservations
  *   into the StudyRoom list the screen renders.
  */
@@ -120,4 +121,41 @@ export function createTimeEditStudyRoomRepository(
   loaders: TimeEditLoaders,
 ): IStudyRoomRepository {
   return new TimeEditStudyRoomRepository(loaders);
+}
+
+/**
+ * Loaders that POST to any backend endpoint speaking the study rooms
+ * contract (docs/backend-contract.md): `{ action: 'rooms' }` and
+ * `{ action: 'reservations', from, to }`. The TimeEdit key stays on that
+ * backend. With the bundled Supabase edge function:
+ *
+ *   createHttpTimeEditLoaders({
+ *     url: `${SUPABASE_URL}/functions/v1/timeedit-study-rooms`,
+ *     headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+ *   })
+ */
+export function createHttpTimeEditLoaders(opts: {
+  url: string;
+  headers?: Record<string, string>;
+  openAreas?: StudyRoom[];
+}): TimeEditLoaders {
+  const call = async <T>(body: object): Promise<T> => {
+    const res = await fetch(opts.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...opts.headers },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`Study rooms backend failed: ${res.status}`);
+    return res.json();
+  };
+  return {
+    loadRooms: () => call<TimeEditRoom[]>({ action: 'rooms' }),
+    loadReservations: (from, to) =>
+      call<TimeEditReservation[]>({
+        action: 'reservations',
+        from: from.toISOString(),
+        to: to.toISOString(),
+      }),
+    openAreas: opts.openAreas,
+  };
 }

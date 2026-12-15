@@ -120,13 +120,12 @@ npm run typecheck  # tsc --noEmit
   building↔program mapping that doesn't exist as data yet.
 - **TimeEdit** - verified against Chalmers' production API (the key
   doesn't work on the test environment). Lists the 134 group rooms on
-  student booking pages. Not mapped yet: `bookingUrl` (TimeEdit has no
-  per-room booking link), shared-room halves (only 13 room halves exist),
-  and the 110 "Grupprum först till kvarn" rooms, which could replace the
-  static open areas list.
-- **Live occupancy for open study areas** - nothing currently tracks
-  first-come space occupancy, so the "Open areas" tab is static
-  directory info (building/size/whiteboard) only.
+  student booking pages, and the 110 "Grupprum först till kvarn" rooms
+  in the "Open areas" tab. Not mapped yet: `bookingUrl` (TimeEdit has no
+  per-room booking link) and shared-room halves (only 13 room halves exist).
+- **No live occupancy for open areas** - first-come rooms aren't booked
+  (TimeEdit had 10 bookings on 4 of the 110 in a sampled week), so the
+  "Open areas" tab is directory info (building/size/whiteboard) only.
 - **Integration into `agila`** - this package isn't wired into the
   `agila` app yet; that's a separate step once a host navigation
   structure exists there.

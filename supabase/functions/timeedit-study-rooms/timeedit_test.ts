@@ -1,7 +1,15 @@
 // deno test supabase/functions/timeedit-study-rooms
 // (named *_test.ts so jest's *.test.ts pattern leaves it to Deno)
 import { assertEquals, assertRejects } from 'jsr:@std/assert@1';
-import { configFromEnv, findAll, isStudentGroupRoom, loadReservations, loadRooms, mapRoom } from './timeedit.ts';
+import {
+  configFromEnv,
+  findAll,
+  isStudentGroupRoom,
+  loadOpenAreas,
+  loadReservations,
+  loadRooms,
+  mapRoom,
+} from './timeedit.ts';
 import { handle } from './index.ts';
 
 const env: Record<string, string> = {
@@ -10,6 +18,7 @@ const env: Record<string, string> = {
   // Chalmers' real ids, as found by discover.ts
   TIMEEDIT_ROOM_TYPE_ID: '4',
   TIMEEDIT_GROUP_ROOM_KINDS: 'Grupprum, Grupprum + Datorer',
+  TIMEEDIT_OPEN_AREA_KINDS: 'Grupprum först till kvarn',
   TIMEEDIT_FIELD_NAME: '7',
   TIMEEDIT_FIELD_BUILDING: '38',
   TIMEEDIT_FIELD_CAPACITY: '41',
@@ -97,6 +106,24 @@ Deno.test('loadRooms returns only student group rooms', async () => {
     }],
   });
   assertEquals((await loadRooms(cfg, 'tok', fn)).map((r) => r.id), ['1']);
+});
+
+Deno.test('loadOpenAreas returns only first-come rooms, and none when unconfigured', async () => {
+  const { fn, calls } = fakeFetch({
+    '/objects/find': [{
+      results: [
+        roomObj(1, 'Grupprum', ['Bokning lokaler normal (stud)']),
+        roomObj(2, 'Grupprum först till kvarn', []),
+      ],
+      totalPages: 1,
+    }],
+  });
+  assertEquals((await loadOpenAreas(cfg, 'tok', fn)).map((r) => r.id), ['2']);
+
+  const none = configFromEnv((k) => (k === 'TIMEEDIT_OPEN_AREA_KINDS' ? '' : env[k]));
+  const before = calls.length;
+  assertEquals(await loadOpenAreas(none, 'tok', fn), []);
+  assertEquals(calls.length, before); // no TimeEdit call at all
 });
 
 Deno.test('loadReservations searches the group rooms by their own type and matches by id', async () => {

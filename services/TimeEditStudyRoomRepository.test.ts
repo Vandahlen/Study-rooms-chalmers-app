@@ -52,29 +52,39 @@ test('reports whether the other half of a shared room is free', () => {
   expect(rooms.find((r) => r.id === 'solo')).not.toHaveProperty('otherHalfFree');
 });
 
-test('repository queries reservations from now and appends open areas', async () => {
+test('repository queries reservations from now and appends open areas as directory info', async () => {
   const loadReservations = jest.fn(async () => []);
-  const openArea = {
-    id: 'vasa-a', name: 'Vasa A', building: 'Vasa', capacity: 8, hasWhiteboard: false,
-    isShared: false, bookable: false, freeUntil: null,
-  };
 
   const rooms = await createTimeEditStudyRoomRepository({
     loadRooms: async () => [room('edit-5128')],
     loadReservations,
-    openAreas: [openArea],
+    loadOpenAreas: async () => [room('vasa-a', { building: 'Vasa', capacity: 8 })],
     now: () => now,
   }).getRooms();
 
   expect(loadReservations).toHaveBeenCalledWith(now, expect.any(Date));
   expect(rooms.map((r) => r.id)).toEqual(['edit-5128', 'vasa-a']);
+  expect(rooms[1]).toEqual({
+    id: 'vasa-a', name: 'vasa-a', building: 'Vasa', capacity: 8, hasWhiteboard: false,
+    isShared: false, bookable: false, freeUntil: null,
+  });
+});
+
+test('without loadOpenAreas there are simply no open areas', async () => {
+  const rooms = await createTimeEditStudyRoomRepository({
+    loadRooms: async () => [room('edit-5128')],
+    loadReservations: async () => [],
+    now: () => now,
+  }).getRooms();
+  expect(rooms.map((r) => r.bookable)).toEqual([true]);
 });
 
 test('http loaders post the contract requests with the given headers and throw on errors', async () => {
   const fetchMock = jest
     .fn()
     .mockResolvedValueOnce({ ok: true, json: async () => [room('a')] })
-    .mockResolvedValueOnce({ ok: false, status: 502 });
+    .mockResolvedValueOnce({ ok: false, status: 502 })
+    .mockResolvedValueOnce({ ok: true, json: async () => [room('open')] });
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   const loaders = createHttpTimeEditLoaders({
     url: 'https://p.supabase.co/functions/v1/timeedit-study-rooms',
@@ -93,4 +103,7 @@ test('http loaders post the contract requests with the given headers and throw o
     from: now.toISOString(),
     to: windowEnd.toISOString(),
   });
+
+  expect(await loaders.loadOpenAreas!()).toEqual([room('open')]);
+  expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ action: 'openAreas' });
 });

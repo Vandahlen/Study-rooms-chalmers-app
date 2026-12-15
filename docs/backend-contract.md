@@ -53,6 +53,13 @@ rooms. If one booking occupies several rooms, it appears once per room.
 The app asks for "now until local midnight". The bundled function
 rejects windows longer than 7 days.
 
+### Request: `{ "action": "openAreas" }`
+
+Response `200`: open, first-come study rooms that aren't booked, in the
+same shape as `rooms` (without `bookingUrl`/`otherHalfId`). The app lists
+them as directory info, with no availability. Optional: a backend
+without such rooms returns `[]`.
+
 ### Errors
 
 Any non-2xx status. The app shows its own error state with a retry and

@@ -39,6 +39,8 @@ export interface TimeEditConfig {
   roomTypeId: string;
   /** Values of the room-kind field that count as group rooms. */
   groupRoomKinds: string[];
+  /** Room kinds listed as open, first-come areas (not booked). Empty = none. */
+  openAreaKinds: string[];
   fields: {
     name: string;
     building: string;
@@ -70,6 +72,10 @@ export function configFromEnv(env: Env): TimeEditConfig {
     apiKey: required('TIMEEDIT_API_KEY'),
     roomTypeId: required('TIMEEDIT_ROOM_TYPE_ID'),
     groupRoomKinds: required('TIMEEDIT_GROUP_ROOM_KINDS').split(',').map((k) => k.trim()),
+    openAreaKinds: (env('TIMEEDIT_OPEN_AREA_KINDS') ?? '')
+      .split(',')
+      .map((k) => k.trim())
+      .filter(Boolean),
     fields: {
       name: required('TIMEEDIT_FIELD_NAME'),
       building: required('TIMEEDIT_FIELD_BUILDING'),
@@ -198,7 +204,12 @@ export function mapReservations(
   );
 }
 
-async function findGroupRooms(cfg: TimeEditConfig, token: string, fetchFn: Fetch) {
+async function findRooms(
+  cfg: TimeEditConfig,
+  token: string,
+  fetchFn: Fetch,
+  keep: (o: TimeEditObject) => boolean,
+) {
   const objects: TimeEditObject[] = await findAll(
     cfg,
     token,
@@ -206,11 +217,27 @@ async function findGroupRooms(cfg: TimeEditConfig, token: string, fetchFn: Fetch
     { typeId: Number(cfg.roomTypeId), active: true },
     fetchFn,
   );
-  return objects.filter((o) => isStudentGroupRoom(o, cfg));
+  return objects.filter(keep);
 }
+
+const findGroupRooms = (cfg: TimeEditConfig, token: string, fetchFn: Fetch) =>
+  findRooms(cfg, token, fetchFn, (o) => isStudentGroupRoom(o, cfg));
 
 export async function loadRooms(cfg: TimeEditConfig, token: string, fetchFn: Fetch = fetch) {
   return (await findGroupRooms(cfg, token, fetchFn)).map((o) => mapRoom(o, cfg.fields));
+}
+
+/**
+ * First-come rooms ("Grupprum först till kvarn" at Chalmers). Listed as
+ * directory info only: TimeEdit almost never books them (10 bookings on 4
+ * of 110 rooms in a sampled week), so no availability is computed.
+ */
+export async function loadOpenAreas(cfg: TimeEditConfig, token: string, fetchFn: Fetch = fetch) {
+  if (cfg.openAreaKinds.length === 0) return [];
+  const rooms = await findRooms(cfg, token, fetchFn, (o) =>
+    fieldValues(o, cfg.fields.kind).some((k) => cfg.openAreaKinds.includes(k)),
+  );
+  return rooms.map((o) => mapRoom(o, cfg.fields));
 }
 
 export async function loadReservations(

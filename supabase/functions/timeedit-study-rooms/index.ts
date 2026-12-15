@@ -8,11 +8,13 @@
  *   -> TimeEditRoom[]
  * POST { "action": "reservations", "from": ISO, "to": ISO }
  *   -> TimeEditReservation[]   (window at most 7 days)
+ * POST { "action": "openAreas" }
+ *   -> TimeEditRoom[]   (first-come rooms, not booked)
  *
  * Supabase verifies the caller's JWT before this runs (the anon key is
  * enough), so only clients of this project can reach it.
  */
-import { authenticate, configFromEnv, loadReservations, loadRooms } from './timeedit.ts';
+import { authenticate, configFromEnv, loadOpenAreas, loadReservations, loadRooms } from './timeedit.ts';
 
 const MAX_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -41,15 +43,16 @@ export async function handle(req: Request): Promise<Response> {
     if (Number.isNaN(span) || span < 0 || span > MAX_WINDOW_MS) {
       return json({ error: 'from/to must be ISO dates, from <= to, at most 7 days apart' }, 400);
     }
-  } else if (body.action !== 'rooms') {
-    return json({ error: 'action must be "rooms" or "reservations"' }, 400);
+  } else if (body.action !== 'rooms' && body.action !== 'openAreas') {
+    return json({ error: 'action must be "rooms", "reservations" or "openAreas"' }, 400);
   }
 
   try {
     const cfg = configFromEnv((key) => Deno.env.get(key));
     const token = await authenticate(cfg);
+    if (from && to) return json(await loadReservations(cfg, token, from, to));
     return json(
-      from && to ? await loadReservations(cfg, token, from, to) : await loadRooms(cfg, token),
+      body.action === 'openAreas' ? await loadOpenAreas(cfg, token) : await loadRooms(cfg, token),
     );
   } catch (err) {
     console.error(err);

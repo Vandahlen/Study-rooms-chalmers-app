@@ -37,10 +37,11 @@ export interface TimeEditLoaders {
   /** Reservations overlapping [from, to]. */
   loadReservations(from: Date, to: Date): Promise<TimeEditReservation[]>;
   /**
-   * Open/first-come areas aren't booked through TimeEdit, so they're
-   * supplied as static directory info (`bookable: false`).
+   * Open/first-come rooms. Not booked, so listed as directory info
+   * (`bookable: false`, no `freeUntil`). Optional: without it the
+   * "open areas" tab is empty.
    */
-  openAreas?: StudyRoom[];
+  loadOpenAreas?(): Promise<TimeEditRoom[]>;
   now?: () => Date;
 }
 
@@ -106,13 +107,25 @@ export class TimeEditStudyRoomRepository implements IStudyRoomRepository {
   async getRooms(): Promise<StudyRoom[]> {
     const now = (this.loaders.now ?? (() => new Date()))();
     const windowEnd = endOfDay(now);
-    const [rooms, reservations] = await Promise.all([
+    const [rooms, reservations, openAreas] = await Promise.all([
       this.loaders.loadRooms(),
       this.loaders.loadReservations(now, windowEnd),
+      this.loaders.loadOpenAreas?.() ?? [],
     ]);
     return [
       ...buildAvailableRooms(rooms, reservations, now, windowEnd),
-      ...(this.loaders.openAreas ?? []),
+      ...openAreas.map(
+        (room): StudyRoom => ({
+          id: room.id,
+          name: room.name,
+          building: room.building,
+          capacity: room.capacity,
+          hasWhiteboard: room.hasWhiteboard,
+          isShared: false,
+          bookable: false,
+          freeUntil: null,
+        }),
+      ),
     ];
   }
 }
@@ -125,8 +138,8 @@ export function createTimeEditStudyRoomRepository(
 
 /**
  * Loaders that POST to any backend endpoint speaking the study rooms
- * contract (docs/backend-contract.md): `{ action: 'rooms' }` and
- * `{ action: 'reservations', from, to }`. The TimeEdit key stays on that
+ * contract (docs/backend-contract.md): `{ action: 'rooms' }`,
+ * `{ action: 'reservations', from, to }` and `{ action: 'openAreas' }`. The TimeEdit key stays on that
  * backend. With the bundled Supabase edge function:
  *
  *   createHttpTimeEditLoaders({
@@ -137,7 +150,6 @@ export function createTimeEditStudyRoomRepository(
 export function createHttpTimeEditLoaders(opts: {
   url: string;
   headers?: Record<string, string>;
-  openAreas?: StudyRoom[];
 }): TimeEditLoaders {
   const call = async <T>(body: object): Promise<T> => {
     const res = await fetch(opts.url, {
@@ -156,6 +168,6 @@ export function createHttpTimeEditLoaders(opts: {
         from: from.toISOString(),
         to: to.toISOString(),
       }),
-    openAreas: opts.openAreas,
+    loadOpenAreas: () => call<TimeEditRoom[]>({ action: 'openAreas' }),
   };
 }

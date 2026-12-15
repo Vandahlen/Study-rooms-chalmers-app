@@ -17,6 +17,7 @@ export interface Translation {
   studyRoomsCapacityAtLeast: (capacity: number) => string;
   studyRoomsCapacityLabel: (capacity: number) => string;
   studyRoomsWhiteboardBadge: string;
+  studyRoomsNearProgramme: string;
   studyRoomsFreeUntil: (time: string) => string;
   studyRoomsOtherHalfFree: string;
   studyRoomsOtherHalfTaken: string;
@@ -38,6 +39,7 @@ export const translations: Record<Language, Translation> = {
     studyRoomsCapacityAtLeast: (capacity) => `${capacity}+`,
     studyRoomsCapacityLabel: (capacity) => `Fits ${capacity}`,
     studyRoomsWhiteboardBadge: 'Whiteboard',
+    studyRoomsNearProgramme: 'Near your programme',
     studyRoomsFreeUntil: (time) => `Free until ${time}`,
     studyRoomsOtherHalfFree: 'Shared room · other half free',
     studyRoomsOtherHalfTaken: 'Shared room · other half taken',
@@ -57,6 +59,7 @@ export const translations: Record<Language, Translation> = {
     studyRoomsCapacityAtLeast: (capacity) => `${capacity}+`,
     studyRoomsCapacityLabel: (capacity) => `Plats för ${capacity}`,
     studyRoomsWhiteboardBadge: 'Whiteboard',
+    studyRoomsNearProgramme: 'Nära ditt program',
     studyRoomsFreeUntil: (time) => `Ledigt fram till ${time}`,
     studyRoomsOtherHalfFree: 'Delat grupprum · andra halvan ledig',
     studyRoomsOtherHalfTaken: 'Delat grupprum · andra halvan upptagen',

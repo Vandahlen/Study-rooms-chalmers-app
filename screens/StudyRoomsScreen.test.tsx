@@ -171,4 +171,5 @@ test('with a programme, rooms in its buildings come first', async () => {
   expect(repository.getProgrammeBuildings).toHaveBeenCalledWith({ programme: 'TKMAS', year: 3 });
   const output = JSON.stringify(renderer.toJSON());
   expect(output.indexOf('ML2')).toBeLessThan(output.indexOf('SB-H3'));
+  expect(output.match(/Nära ditt program/g)).toHaveLength(1); // only ML2 is in Maskin
 });

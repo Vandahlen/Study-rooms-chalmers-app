@@ -14,6 +14,7 @@ import {
   filterRooms,
   programmeBuildingsFirst,
   sortRoomsBy,
+  topProgrammeBuildings,
 } from '../services/roomFilters';
 
 export type LoadState = 'loading' | 'ready' | 'error';
@@ -91,6 +92,9 @@ export function useStudyRooms({ repository, programme }: UseStudyRoomsArgs) {
     return programmeBuildingsFirst(sorted, programmeBuildings);
   }, [rooms, tab, filters, sortOrder, programmeBuildings]);
 
+  /** Buildings whose rooms get the "near your programme" tag. */
+  const nearProgramme = useMemo(() => topProgrammeBuildings(programmeBuildings), [programmeBuildings]);
+
   return {
     loadState,
     tab,
@@ -102,6 +106,7 @@ export function useStudyRooms({ repository, programme }: UseStudyRoomsArgs) {
     sortOrder,
     setSortOrder,
     visibleRooms,
+    nearProgramme,
     reload: load,
   };
 }

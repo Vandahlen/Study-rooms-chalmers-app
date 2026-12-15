@@ -73,8 +73,11 @@ export const PROGRAMME_BUILDINGS = 3;
  */
 // ponytail: top-3 cut-off; weight by distance to the next lecture if
 // students want "near my next class" instead of "near my programme".
+export const topProgrammeBuildings = (buildings: string[]) =>
+  new Set(buildings.slice(0, PROGRAMME_BUILDINGS));
+
 export function programmeBuildingsFirst(rooms: StudyRoom[], buildings: string[]): StudyRoom[] {
-  const top = new Set(buildings.slice(0, PROGRAMME_BUILDINGS));
+  const top = topProgrammeBuildings(buildings);
   if (top.size === 0) return rooms;
   return [...rooms].sort((a, b) => Number(top.has(b.building)) - Number(top.has(a.building)));
 }

@@ -16,6 +16,8 @@ import { StudyRoom } from '../types/studyRoom';
 
 export interface RoomCardProps {
   room: StudyRoom;
+  /** In one of the buildings the student's programme is taught in most. */
+  nearProgramme?: boolean;
 }
 
 /** 24-hour "HH:MM" in the device's time zone, as Swedish students expect,
@@ -26,7 +28,7 @@ export function formatTime(iso: string): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-const RoomCard: React.FC<RoomCardProps> = ({ room }) => {
+const RoomCard: React.FC<RoomCardProps> = ({ room, nearProgramme = false }) => {
   const theme = useTheme();
   const { t } = useI18n();
 
@@ -60,6 +62,14 @@ const RoomCard: React.FC<RoomCardProps> = ({ room }) => {
           </ChalmersText>
         )}
       </View>
+
+      {nearProgramme && (
+        <View style={[styles.badge, { backgroundColor: theme.badgeBg }]}>
+          <ChalmersText variant="caption2" color={theme.primary}>
+            {t.studyRoomsNearProgramme}
+          </ChalmersText>
+        </View>
+      )}
 
       {room.isShared && (
         <View style={[styles.badge, { backgroundColor: theme.badgeBg }]}>

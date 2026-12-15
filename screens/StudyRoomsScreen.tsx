@@ -43,6 +43,7 @@ const StudyRoomsScreen: React.FC<StudyRoomsScreenProps> = ({ repository, program
     sortOrder,
     setSortOrder,
     visibleRooms,
+    nearProgramme,
     reload,
   } = useStudyRooms({ repository, programme });
 
@@ -88,7 +89,9 @@ const StudyRoomsScreen: React.FC<StudyRoomsScreenProps> = ({ repository, program
       <FlatList
         data={visibleRooms}
         keyExtractor={(room: StudyRoom) => room.id}
-        renderItem={({ item }) => <RoomCard room={item} />}
+        renderItem={({ item }) => (
+          <RoomCard room={item} nearProgramme={nearProgramme.has(item.building)} />
+        )}
         contentContainerStyle={styles.list}
       />
     </View>

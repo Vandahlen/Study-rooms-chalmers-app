@@ -18,8 +18,12 @@ export interface RoomCardProps {
   room: StudyRoom;
 }
 
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+/** 24-hour "HH:MM" in the device's time zone, as Swedish students expect,
+ * whatever locale the phone is set to (toLocaleTimeString gave "11:59 PM"). */
+export function formatTime(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 const RoomCard: React.FC<RoomCardProps> = ({ room }) => {
@@ -40,9 +44,11 @@ const RoomCard: React.FC<RoomCardProps> = ({ room }) => {
       </ChalmersText>
 
       <View style={styles.metaRow}>
-        <ChalmersText variant="caption1" color={theme.subText}>
-          {t.studyRoomsCapacityLabel(room.capacity)}
-        </ChalmersText>
+        {room.capacity > 0 && (
+          <ChalmersText variant="caption1" color={theme.subText}>
+            {t.studyRoomsCapacityLabel(room.capacity)}
+          </ChalmersText>
+        )}
         {room.hasWhiteboard && (
           <ChalmersText variant="caption1" color={theme.subText}>
             {t.studyRoomsWhiteboardBadge}

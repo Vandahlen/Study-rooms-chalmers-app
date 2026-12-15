@@ -307,23 +307,23 @@ const COURSE_LOOKAHEAD_DAYS = 28;
 // ponytail: one programme group = one year's common courses; electives
 // booked without the group are missed. A per-student list needs the
 // student's own registrations (personal data, server-side session check).
-export async function loadCourses(
+/** The programme group's bookings over the next 4 weeks ([] if unknown). */
+async function findGroupReservations(
   cfg: TimeEditConfig,
   token: string,
   groupCode: string,
   now: Date,
-  fetchFn: Fetch = fetch,
-): Promise<TimeEditCourse[]> {
+  fetchFn: Fetch,
+): Promise<TimeEditApiReservation[]> {
   const c = cfg.courses;
-  if (!c) throw new Error('Course lookup not configured');
+  if (!c) throw new Error('Programme group lookup not configured');
   const groups: TimeEditObject[] = await findAll(
     cfg, token, '/objects/find', { typeId: c.groupTypeId, active: true }, fetchFn,
   );
   const group = groups.find((g) => fieldValue(g, c.groupCodeField) === groupCode);
   if (!group) return [];
-
   const start = Math.floor(now.getTime() / 1000);
-  const reservations: TimeEditApiReservation[] = await findAll(
+  return findAll(
     cfg,
     token,
     '/reservations/find',
@@ -333,9 +333,25 @@ export async function loadCourses(
     },
     fetchFn,
   );
-  const ids = [...new Set(reservations.flatMap((r) =>
-    (r.objects ?? []).filter((o) => Number(o.typeId) === c.courseTypeId).map((o) => Number(o.objectId))
-  ))];
+}
+
+const objectIdsOfType = (reservations: TimeEditApiReservation[], typeId: number) => [
+  ...new Set(reservations.flatMap((r) =>
+    (r.objects ?? []).filter((o) => Number(o.typeId) === typeId).map((o) => Number(o.objectId))
+  )),
+];
+
+export async function loadCourses(
+  cfg: TimeEditConfig,
+  token: string,
+  groupCode: string,
+  now: Date,
+  fetchFn: Fetch = fetch,
+): Promise<TimeEditCourse[]> {
+  const c = cfg.courses;
+  if (!c) throw new Error('Course lookup not configured');
+  const reservations = await findGroupReservations(cfg, token, groupCode, now, fetchFn);
+  const ids = objectIdsOfType(reservations, c.courseTypeId);
   if (ids.length === 0) return [];
 
   const instances: TimeEditObject[] = await findAll(
@@ -351,4 +367,34 @@ export async function loadCourses(
     byCode.set(code, { code, name: fieldValue(o, c.nameField) ?? code });
   }
   return [...byCode.values()].sort((a, b) => a.code.localeCompare(b.code));
+}
+
+/**
+ * Buildings a programme group is taught in over the next 4 weeks, most
+ * booked first. Building names come from the same field as the rooms'
+ * `building`, so the app can match them directly.
+ */
+export async function loadGroupBuildings(
+  cfg: TimeEditConfig,
+  token: string,
+  groupCode: string,
+  now: Date,
+  fetchFn: Fetch = fetch,
+): Promise<string[]> {
+  const reservations = await findGroupReservations(cfg, token, groupCode, now, fetchFn);
+  const roomType = Number(cfg.roomTypeId);
+  const ids = objectIdsOfType(reservations, roomType);
+  if (ids.length === 0) return [];
+  const rooms: TimeEditObject[] = await findAll(
+    cfg, token, '/objects/find', { typeId: roomType, ids }, fetchFn,
+  );
+  const building = new Map(rooms.map((o) => [Number(o.id), fieldValue(o, cfg.fields.building)]));
+  const count = new Map<string, number>();
+  for (const r of reservations) {
+    for (const o of r.objects ?? []) {
+      const b = Number(o.typeId) === roomType ? building.get(Number(o.objectId)) : undefined;
+      if (b) count.set(b, (count.get(b) ?? 0) + 1);
+    }
+  }
+  return [...count].sort((a, b) => b[1] - a[1]).map(([b]) => b);
 }

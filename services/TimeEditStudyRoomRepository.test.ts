@@ -77,6 +77,10 @@ test('without loadOpenAreas there are simply no open areas', async () => {
     now: () => now,
   }).getRooms();
   expect(rooms.map((r) => r.bookable)).toEqual([true]);
+  expect(
+    await createTimeEditStudyRoomRepository({ loadRooms: async () => [], loadReservations: async () => [] })
+      .getProgrammeBuildings!({ programme: 'TKDAT', year: 2 }),
+  ).toEqual([]);
 });
 
 test('http loaders post the contract requests with the given headers and throw on errors', async () => {
@@ -106,4 +110,9 @@ test('http loaders post the contract requests with the given headers and throw o
 
   expect(await loaders.loadOpenAreas!()).toEqual([room('open')]);
   expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ action: 'openAreas' });
+
+  fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ['Maskinteknik'] });
+  expect(await createTimeEditStudyRoomRepository(loaders).getProgrammeBuildings!({ programme: 'TKDAT', year: 2 }))
+    .toEqual(['Maskinteknik']);
+  expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({ action: 'buildings', group: 'TKDAT-2' });
 });

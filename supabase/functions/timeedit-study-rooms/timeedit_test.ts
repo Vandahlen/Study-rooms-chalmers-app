@@ -6,6 +6,7 @@ import {
   findAll,
   isStudentGroupRoom,
   loadCourses,
+  loadGroupBuildings,
   loadOpenAreas,
   loadReservations,
   loadRooms,
@@ -194,6 +195,7 @@ Deno.test('handler rejects bad input before calling TimeEdit', async () => {
   assertEquals((await handle(new Request('http://x'))).status, 405);
   assertEquals((await post({ action: 'courses' })).status, 400);
   assertEquals((await post({ action: 'courses', group: 'cid jakobah' })).status, 400);
+  assertEquals((await post({ action: 'buildings' })).status, 400);
 });
 
 Deno.test('loadCourses: current courses of the group, no GU or finished instances, no staff', async () => {
@@ -238,4 +240,28 @@ Deno.test('loadCourses: current courses of the group, no GU or finished instance
   assertEquals(bodies[1].body.searchObjects, [{ objectId: 935, typeId: 8 }]);
   assertEquals(bodies[2].body.ids, [501, 502, 503, 504]); // not 77
   assertEquals(await loadCourses(cfg, 'tok', 'NOPE-9', new Date(), fn), []);
+});
+
+Deno.test('loadGroupBuildings ranks the group\'s buildings by bookings', async () => {
+  const room = (id: number, building: string) => ({ id, fields: [{ fieldId: 38, values: [building] }] });
+  const bodies: any[] = [];
+  const fn = (async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname.replace('/v1', '');
+    const body = JSON.parse(init.body as string);
+    bodies.push({ path, body });
+    const results =
+      path === '/reservations/find'
+        ? [
+            { begin: 0, end: 0, objects: [{ objectId: 1, typeId: 4 }, { objectId: 77, typeId: 3 }] },
+            { begin: 0, end: 0, objects: [{ objectId: 2, typeId: 4 }] },
+            { begin: 0, end: 0, objects: [{ objectId: 3, typeId: 4 }] },
+          ]
+        : body.typeId === 8
+        ? [{ id: 935, fields: [{ fieldId: 34, values: ['TKDAT-2'] }] }]
+        : [room(1, 'EDIT-huset'), room(2, 'Fysik-Huset'), room(3, 'Fysik-Huset')];
+    return new Response(JSON.stringify({ results, totalPages: 1 }));
+  }) as typeof fetch;
+
+  assertEquals(await loadGroupBuildings(cfg, 'tok', 'TKDAT-2', new Date(), fn), ['Fysik-Huset', 'EDIT-huset']);
+  assertEquals(bodies[2].body, { typeId: 4, ids: [1, 2, 3], page: 1, limit: 1000 }); // no staff id
 });

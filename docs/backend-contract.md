@@ -68,6 +68,13 @@ docs/backend-contract.md. Response `200`: `[{ "code", "name" }]`, the
 courses of that programme year running today; `[]` for an unknown group.
 Optional: disabled when `TIMEEDIT_COURSE_TYPE_ID` is unset.
 
+### Request: `{ "action": "buildings", "group": "TKDAT-2" }`
+
+Optional (`getProgrammeBuildings`). Response `200`: building names, most
+used first, where the programme group is taught in the next 4 weeks.
+Names must match the rooms' `building`. `[]` for an unknown group. The
+app lists rooms in the first 3 buildings first.
+
 ### Errors
 
 Any non-2xx status. The app shows its own error state with a retry and

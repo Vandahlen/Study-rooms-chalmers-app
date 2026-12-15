@@ -150,3 +150,25 @@ test('typing in the search box filters the visible rooms', async () => {
   expect(output).not.toContain('EDIT 5128');
   expect(output).not.toContain('ML2');
 });
+
+test('with a programme, rooms in its buildings come first', async () => {
+  const repository = {
+    getRooms: createMockStudyRoomRepository().getRooms,
+    getProgrammeBuildings: jest.fn(async () => ['Maskin']),
+  };
+  let renderer!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => {
+    renderer = ReactTestRenderer.create(
+      <ThemeProvider>
+        <I18nProvider>
+          <StudyRoomsScreen repository={repository} programme={{ programme: 'TKMAS', year: 3 }} />
+        </I18nProvider>
+      </ThemeProvider>,
+    );
+  });
+  activeRenderer = renderer;
+
+  expect(repository.getProgrammeBuildings).toHaveBeenCalledWith({ programme: 'TKMAS', year: 3 });
+  const output = JSON.stringify(renderer.toJSON());
+  expect(output.indexOf('ML2')).toBeLessThan(output.indexOf('SB-H3'));
+});

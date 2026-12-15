@@ -63,3 +63,18 @@ export function sortBySoonestToFillUp(rooms: StudyRoom[]): StudyRoom[] {
 export function sortRoomsBy(rooms: StudyRoom[], order: SortOrder): StudyRoom[] {
   return order === 'soonest' ? sortBySoonestToFillUp(rooms) : sortByLongestAvailable(rooms);
 }
+
+/** How many of the programme's most-used buildings count as "yours". */
+export const PROGRAMME_BUILDINGS = 3;
+
+/**
+ * Rooms in the programme's top buildings first, keeping the incoming
+ * order (e.g. availability) within each part. Stable sort.
+ */
+// ponytail: top-3 cut-off; weight by distance to the next lecture if
+// students want "near my next class" instead of "near my programme".
+export function programmeBuildingsFirst(rooms: StudyRoom[], buildings: string[]): StudyRoom[] {
+  const top = new Set(buildings.slice(0, PROGRAMME_BUILDINGS));
+  if (top.size === 0) return rooms;
+  return [...rooms].sort((a, b) => Number(top.has(b.building)) - Number(top.has(a.building)));
+}

@@ -11,7 +11,7 @@
  * - `buildAvailableRooms` (done, tested): turns rooms + reservations
  *   into the StudyRoom list the screen renders.
  */
-import { IStudyRoomRepository, StudyRoom } from '../types/studyRoom';
+import { IStudyRoomRepository, StudyRoom, ProgrammeGroup } from '../types/studyRoom';
 
 /** A bookable room as TimeEdit describes it, minus live availability. */
 export interface TimeEditRoom {
@@ -42,6 +42,8 @@ export interface TimeEditLoaders {
    * "open areas" tab is empty.
    */
   loadOpenAreas?(): Promise<TimeEditRoom[]>;
+  /** Buildings of a programme group code ("TKDAT-2"), most used first. */
+  loadGroupBuildings?(group: string): Promise<string[]>;
   now?: () => Date;
 }
 
@@ -104,6 +106,10 @@ export function buildAvailableRooms(
 export class TimeEditStudyRoomRepository implements IStudyRoomRepository {
   constructor(private readonly loaders: TimeEditLoaders) {}
 
+  async getProgrammeBuildings({ programme, year }: ProgrammeGroup): Promise<string[]> {
+    return this.loaders.loadGroupBuildings?.(`${programme}-${year}`) ?? [];
+  }
+
   async getRooms(): Promise<StudyRoom[]> {
     const now = (this.loaders.now ?? (() => new Date()))();
     const windowEnd = endOfDay(now);
@@ -139,7 +145,8 @@ export function createTimeEditStudyRoomRepository(
 /**
  * Loaders that POST to any backend endpoint speaking the study rooms
  * contract (docs/backend-contract.md): `{ action: 'rooms' }`,
- * `{ action: 'reservations', from, to }` and `{ action: 'openAreas' }`. The TimeEdit key stays on that
+ * `{ action: 'reservations', from, to }`, `{ action: 'openAreas' }` and
+ * `{ action: 'buildings', group }`. The TimeEdit key stays on that
  * backend. With the bundled Supabase edge function:
  *
  *   createHttpTimeEditLoaders({
@@ -169,5 +176,6 @@ export function createHttpTimeEditLoaders(opts: {
         to: to.toISOString(),
       }),
     loadOpenAreas: () => call<TimeEditRoom[]>({ action: 'openAreas' }),
+    loadGroupBuildings: (group) => call<string[]>({ action: 'buildings', group }),
   };
 }

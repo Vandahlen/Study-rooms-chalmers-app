@@ -1,5 +1,5 @@
 import { StudyRoom } from '../types/studyRoom';
-import { DEFAULT_ROOM_FILTERS, filterRooms, sortByLongestAvailable, sortBySoonestToFillUp, sortRoomsBy } from './roomFilters';
+import { DEFAULT_ROOM_FILTERS, filterRooms, sortByLongestAvailable, sortBySoonestToFillUp, sortRoomsBy, programmeBuildingsFirst } from './roomFilters';
 
 const room = (overrides: Partial<StudyRoom>): StudyRoom => ({
   id: 'r',
@@ -100,5 +100,21 @@ describe('sortRoomsBy', () => {
 
   test('dispatches to sortBySoonestToFillUp for "soonest"', () => {
     expect(sortRoomsBy(rooms, 'soonest').map((r) => r.id)).toEqual(['soon', 'longest']);
+  });
+});
+
+describe('programmeBuildingsFirst', () => {
+  const r = (id: string, building: string) =>
+    ({ id, name: id, building, capacity: 4, hasWhiteboard: false, isShared: false, bookable: true, freeUntil: null });
+
+  it('moves rooms in the top 3 buildings first and keeps the order otherwise', () => {
+    const rooms = [r('a', 'SB2'), r('b', 'Maskinteknik'), r('c', 'Vasa'), r('d', 'ED-blocket'), r('e', 'Maskinteknik')];
+    const sorted = programmeBuildingsFirst(rooms, ['Maskinteknik', 'ED-blocket', 'Hörsalslängan', 'SB2']);
+    expect(sorted.map((x) => x.id)).toEqual(['b', 'd', 'e', 'a', 'c']); // SB2 is 4th: not "yours"
+  });
+
+  it('leaves the list alone without programme buildings', () => {
+    const rooms = [r('a', 'SB2'), r('b', 'Vasa')];
+    expect(programmeBuildingsFirst(rooms, [])).toBe(rooms);
   });
 });

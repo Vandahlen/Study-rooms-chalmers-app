@@ -5,10 +5,10 @@
 
 Standalone React Native (TypeScript) package for Chalmers Studentkår
 that lists bookable group rooms and first-come-first-served open study
-areas. Lives as its own top-level folder, a sibling to the `agila` app
-rather than inside it - it type-checks and tests independently and is
-not wired into `agila` (no `android`/`ios`/entry point). A host app
-integrates it by rendering `StudyRoomsScreen` with a repository.
+areas, live from Chalmers' TimeEdit through a Supabase edge function. A
+host app integrates it by rendering `StudyRoomsScreen` with a repository.
+The same edge function also serves the weekly evaluation's courses and
+timing (agila-chalmers-app).
 
 ## Folder structure
 
@@ -26,22 +26,27 @@ study-rooms/
 │   └── studyRoom.ts                   # StudyRoom, IStudyRoomRepository
 ├── services/
 │   ├── roomFilters.ts                 # pure filter/sort logic
-│   ├── MockStudyRoomRepository.ts     # reads fixtures/rooms.json
+│   ├── TimeEditStudyRoomRepository.ts # live rooms over the edge function (default)
+│   ├── MockStudyRoomRepository.ts     # reads fixtures/rooms.json (tests, offline dev)
 │   └── fixtures/
 │       └── rooms.json                 # editable mock room list
 ├── hooks/
 │   └── useStudyRooms.ts               # fetch + tab + filter state
 ├── screens/
 │   └── StudyRoomsScreen.tsx           # top-level screen
-└── example/
-    └── ExampleUsage.tsx               # illustrative wiring, not a required file
+├── example/
+│   └── ExampleUsage.tsx               # host wiring: live TimeEdit, mock without .env
+├── supabase/functions/timeedit-study-rooms/
+│   ├── index.ts                       # the edge function: actions, caching
+│   └── timeedit.ts                    # TimeEdit API calls and mapping (Deno tests beside it)
+└── docs/
+    └── backend-contract.md            # what another backend must provide
 ```
 
 ## Why this is a separate folder from `agila`
 
-It type-checks and tests independently and isn't wired into `agila`'s
-navigation yet (no `android`/`ios`/entry point of its own beyond the
-`ExampleUsage` demo). Chalmers-branded UI primitives (`ChalmersText`,
+It type-checks and tests independently; Kårappen, not `agila`, is the
+host that embeds it. Chalmers-branded UI primitives (`ChalmersText`,
 `ChalmersButton`, theme tokens) are **not** copied in here - every
 component imports them directly from the shared `kar-ui-kit` package
 (`file:../kar-ui-kit`), the same one `agila` uses. `i18n/translations.ts`
@@ -50,8 +55,8 @@ keys, not `agila`'s unrelated evaluation copy.
 
 ## Repository pattern (the TimeEdit seam)
 
-Nothing outside `services/MockStudyRoomRepository.ts` knows the data is
-mocked. Every component/hook depends only on `IStudyRoomRepository`:
+Every component and hook depends only on `IStudyRoomRepository`, so the
+data source is swapped without touching them:
 
 ```ts
 interface IStudyRoomRepository {
@@ -59,9 +64,8 @@ interface IStudyRoomRepository {
 }
 ```
 
-For live data, pass the TimeEdit repository instead of
-`createMockStudyRoomRepository()` - no component, hook, or filter/sort
-logic changes:
+Live data (what `example/ExampleUsage.tsx` uses when `.env` has the
+Supabase settings):
 
 ```ts
 createTimeEditStudyRoomRepository(
@@ -131,9 +135,9 @@ npm run typecheck  # tsc --noEmit
 - **No live occupancy for open areas** - first-come rooms aren't booked
   (TimeEdit had 10 bookings on 4 of the 110 in a sampled week), so the
   "Open areas" tab is directory info (building/size/whiteboard) only.
-- **Integration into `agila`** - this package isn't wired into the
-  `agila` app yet; that's a separate step once a host navigation
-  structure exists there.
+- **Mock data** - `createMockStudyRoomRepository()` and
+  `services/fixtures/rooms.json` remain for tests and for running
+  without Supabase settings; the app uses TimeEdit otherwise.
 - **Dedicated building filter chip** - there's no separate filter
   chip for building name; free-text search covers building/room name
   lookup instead. Could be added later if wanted.

@@ -6,6 +6,9 @@
  * function. Renders no language switcher of its own - a host app
  * calls toggleLang from wherever its own navigation places one.
  * Choice is persisted so it survives app restarts.
+ *
+ * A host with its own language setting passes `lang`: the module then
+ * follows it and ignores the stored choice.
  */
 import React, {
   createContext,
@@ -34,10 +37,13 @@ const I18nContext = createContext<I18nContextValue>({
 
 export interface I18nProviderProps {
   children: React.ReactNode;
+  /** The host's language. When set, it wins over the module's own toggle. */
+  lang?: Language;
 }
 
-export const I18nProvider: React.FC<I18nProviderProps> = ({ children }) => {
-  const [lang, setLang] = useState<Language>(DEFAULT_LANGUAGE);
+export const I18nProvider: React.FC<I18nProviderProps> = ({ children, lang: hostLang }) => {
+  const [ownLang, setLang] = useState<Language>(DEFAULT_LANGUAGE);
+  const lang = hostLang ?? ownLang;
 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY).then((stored) => {

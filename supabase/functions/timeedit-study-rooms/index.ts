@@ -36,6 +36,54 @@ import {
   loadRooms,
 } from './timeedit.ts';
 
+// TimeEdit answers reused across requests while this function instance
+// stays warm. The token lives 24h; room objects barely change; bookings
+// change when students book, so they are kept only briefly.
+const OBJECTS_TTL_MS = 60 * 60 * 1000;
+const RESERVATIONS_TTL_MS = 60 * 1000;
+const TOKEN_MARGIN_MS = 5 * 60 * 1000;
+
+function ttlFor(path: string, text: string, now: number): number {
+  if (path.endsWith('/objects/find')) return OBJECTS_TTL_MS;
+  if (path.endsWith('/reservations/find')) return RESERVATIONS_TTL_MS;
+  if (path.endsWith('/api-keys/authenticate')) {
+    try {
+      const payload = JSON.parse(text).token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      return JSON.parse(atob(payload)).exp * 1000 - TOKEN_MARGIN_MS - now;
+    } catch {
+      return 0; // not a JWT we can read: don't reuse it
+    }
+  }
+  return 0;
+}
+
+/**
+ * Wraps fetch so successful TimeEdit answers are served from memory until
+ * they expire. Keyed by URL + body; errors are never cached.
+ * ponytail: per-instance memory, so cold starts still hit TimeEdit; move
+ * to a shared store (KV/Postgres) if that load matters.
+ */
+export function cachingFetch(fetchFn: typeof fetch = fetch, now = Date.now): typeof fetch {
+  const cache = new Map<string, { until: number; text: string }>();
+  return async (input, init) => {
+    const url = String(input);
+    const key = `${url} ${init?.body ?? ''}`;
+    const hit = cache.get(key);
+    if (hit && hit.until > now()) return new Response(hit.text, { status: 200 });
+    const res = await fetchFn(input, init);
+    if (!res.ok) return res;
+    const text = await res.text();
+    const ttl = ttlFor(new URL(url).pathname, text, now());
+    if (ttl > 0) {
+      for (const [k, v] of cache) if (v.until <= now()) cache.delete(k);
+      cache.set(key, { until: now() + ttl, text });
+    }
+    return new Response(text, { status: res.status, headers: res.headers });
+  };
+}
+
+const timeEditFetch = cachingFetch();
+
 // 7 days, plus the extra hour of a week in which summer time ends.
 const MAX_WINDOW_MS = (7 * 24 + 1) * 60 * 60 * 1000;
 const GROUP = /^[A-Z0-9]{2,12}-\d{1,2}$/;
@@ -78,22 +126,23 @@ export async function handle(req: Request): Promise<Response> {
 
   try {
     const cfg = configFromEnv((key) => Deno.env.get(key));
-    const token = await authenticate(cfg);
+    const f = timeEditFetch;
+    const token = await authenticate(cfg, f);
     switch (action) {
       case 'reservations':
-        return json(await loadReservations(cfg, token, from, to));
+        return json(await loadReservations(cfg, token, from, to, f));
       case 'lastClass': {
-        const end = await loadLastClassEnd(cfg, token, group, from, to);
+        const end = await loadLastClassEnd(cfg, token, group, from, to, f);
         return end === undefined ? json({ error: 'unknown group' }, 404) : json({ end });
       }
       case 'courses':
-        return json(await loadCourses(cfg, token, group, new Date()));
+        return json(await loadCourses(cfg, token, group, new Date(), f));
       case 'buildings':
-        return json(await loadGroupBuildings(cfg, token, group, new Date()));
+        return json(await loadGroupBuildings(cfg, token, group, new Date(), f));
       case 'openAreas':
-        return json(await loadOpenAreas(cfg, token));
+        return json(await loadOpenAreas(cfg, token, f));
       default:
-        return json(await loadRooms(cfg, token));
+        return json(await loadRooms(cfg, token, f));
     }
   } catch (err) {
     console.error(err);

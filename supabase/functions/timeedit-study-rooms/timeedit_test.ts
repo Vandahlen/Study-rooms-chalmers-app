@@ -13,7 +13,7 @@ import {
   loadRooms,
   mapRoom,
 } from './timeedit.ts';
-import { handle } from './index.ts';
+import { cachingFetch, handle } from './index.ts';
 
 const env: Record<string, string> = {
   TIMEEDIT_ORG_ID: 'org1',
@@ -300,4 +300,36 @@ Deno.test('loadLastClassEnd returns the latest booking end inside the window, or
     await loadLastClassEnd(cfg, 'tok', 'TKDAT-2', new Date('2026-12-20T00:00:00Z'), to, fn),
     null,
   );
+});
+
+Deno.test('cachingFetch reuses tokens and objects until they expire, never errors', async () => {
+  let t = 0;
+  const calls: string[] = [];
+  let fail = false;
+  const jwt = (exp: number) => `h.${btoa(JSON.stringify({ exp }))}.s`;
+  const f = cachingFetch(((input: RequestInfo | URL) => {
+    const path = new URL(String(input)).pathname;
+    calls.push(path);
+    if (fail) return Promise.resolve(new Response('no', { status: 500 }));
+    const body = path.endsWith('/authenticate') ? { token: jwt(24 * 3600) } : { results: [] };
+    return Promise.resolve(new Response(JSON.stringify(body)));
+  }) as typeof fetch, () => t);
+  const call = (path: string, body = '{}') => f(`https://te/v1${path}`, { method: 'POST', body });
+
+  await call('/organizations/o/api-keys/authenticate');
+  await call('/organizations/o/api-keys/authenticate');
+  await call('/objects/find');
+  await call('/objects/find');
+  await call('/objects/find', '{"page":2}'); // other body, other entry
+  await call('/reservations/find');
+  t = 2 * 60 * 1000; // bookings expire after a minute, objects don't
+  await call('/reservations/find');
+  await call('/objects/find');
+  assertEquals(calls.length, 5);
+
+  t = 24 * 3600 * 1000; // token expired (exp minus margin)
+  fail = true;
+  assertEquals((await call('/organizations/o/api-keys/authenticate')).status, 500);
+  assertEquals((await call('/organizations/o/api-keys/authenticate')).status, 500); // error not cached
+  assertEquals(calls.length, 7);
 });

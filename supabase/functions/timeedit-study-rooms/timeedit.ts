@@ -133,8 +133,7 @@ async function postJson(
   return res.json();
 }
 
-// ponytail: authenticates on every invocation; cache the token in module
-// scope until it expires if the 20 req/s org-wide rate limit gets tight.
+// Token reuse happens in index.ts (cachingFetch), not here.
 export async function authenticate(cfg: TimeEditConfig, fetchFn: Fetch = fetch): Promise<string> {
   const { token } = await postJson(
     fetchFn,

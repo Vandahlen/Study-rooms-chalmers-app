@@ -23,6 +23,8 @@ export interface TimeEditRoom {
   building: string;
   capacity: number;
   hasWhiteboard: boolean;
+  /** Where students book it; group rooms only, when configured. */
+  bookingUrl?: string;
 }
 
 export interface TimeEditReservation {
@@ -44,6 +46,11 @@ export interface TimeEditConfig {
   roomTypeId: string;
   /** Values of the room-kind field that count as group rooms. */
   groupRoomKinds: string[];
+  /**
+   * Optional page students book group rooms on. TimeEdit has no per-room
+   * booking link, so every group room links to the same page.
+   */
+  bookingUrl?: string;
   /** Room kinds listed as open, first-come areas (not booked). Empty = none. */
   openAreaKinds: string[];
   fields: {
@@ -87,6 +94,7 @@ export function configFromEnv(env: Env): TimeEditConfig {
     apiKey: required('TIMEEDIT_API_KEY'),
     roomTypeId: required('TIMEEDIT_ROOM_TYPE_ID'),
     groupRoomKinds: required('TIMEEDIT_GROUP_ROOM_KINDS').split(',').map((k) => k.trim()),
+    bookingUrl: env('TIMEEDIT_BOOKING_URL') || undefined,
     openAreaKinds: (env('TIMEEDIT_OPEN_AREA_KINDS') ?? '')
       .split(',')
       .map((k) => k.trim())
@@ -249,7 +257,10 @@ const findGroupRooms = (cfg: TimeEditConfig, token: string, fetchFn: Fetch) =>
   findRooms(cfg, token, fetchFn, (o) => isStudentGroupRoom(o, cfg));
 
 export async function loadRooms(cfg: TimeEditConfig, token: string, fetchFn: Fetch = fetch) {
-  return (await findGroupRooms(cfg, token, fetchFn)).map((o) => mapRoom(o, cfg.fields));
+  return (await findGroupRooms(cfg, token, fetchFn)).map((o) => ({
+    ...mapRoom(o, cfg.fields),
+    bookingUrl: cfg.bookingUrl,
+  }));
 }
 
 /**

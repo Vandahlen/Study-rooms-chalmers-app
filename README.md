@@ -1,6 +1,8 @@
 <!-- study-rooms/README.md -->
 # Free Study Rooms Module
 
+> **Embedding in Kårappen:** see `docs/INTEGRATION.md` in agila-chalmers-app, one page for all three modules.
+
 Standalone React Native (TypeScript) package for Chalmers Studentkår
 that lists bookable group rooms and first-come-first-served open study
 areas. Lives as its own top-level folder, a sibling to the `agila` app

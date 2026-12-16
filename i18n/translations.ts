@@ -23,6 +23,7 @@ export interface Translation {
   studyRoomsOtherHalfFree: string;
   studyRoomsOtherHalfTaken: string;
   studyRoomsBookButton: string;
+  studyRoomsBookAccessibilityLabel: (room: string) => string;
   studyRoomsLoadError: string;
   studyRoomsTryAgain: string;
   studyRoomsEmpty: string;
@@ -46,6 +47,7 @@ export const translations: Record<Language, Translation> = {
     studyRoomsOtherHalfFree: 'Shared room · other half free',
     studyRoomsOtherHalfTaken: 'Shared room · other half taken',
     studyRoomsBookButton: 'Book this room ->',
+    studyRoomsBookAccessibilityLabel: (room) => `Book ${room} in TimeEdit`,
     studyRoomsLoadError: "Couldn't load study rooms.",
     studyRoomsTryAgain: 'Try again',
     studyRoomsEmpty: 'No rooms match your filters right now.',
@@ -67,6 +69,7 @@ export const translations: Record<Language, Translation> = {
     studyRoomsOtherHalfFree: 'Delat grupprum · andra halvan ledig',
     studyRoomsOtherHalfTaken: 'Delat grupprum · andra halvan upptagen',
     studyRoomsBookButton: 'Boka rummet ->',
+    studyRoomsBookAccessibilityLabel: (room) => `Boka ${room} i TimeEdit`,
     studyRoomsLoadError: 'Kunde inte hämta lediga grupprum.',
     studyRoomsTryAgain: 'Försök igen',
     studyRoomsEmpty: 'Inga rum matchar dina filter just nu.',

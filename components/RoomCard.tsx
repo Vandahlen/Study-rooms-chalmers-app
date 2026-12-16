@@ -88,7 +88,11 @@ const RoomCard: React.FC<RoomCardProps> = ({ room, nearProgramme = false }) => {
       )}
 
       {room.bookable && room.bookingUrl && (
-        <Pressable onPress={handleBookPress} accessibilityRole="button">
+        <Pressable
+          onPress={handleBookPress}
+          accessibilityRole="link"
+          accessibilityLabel={t.studyRoomsBookAccessibilityLabel(room.name)}
+        >
           <ChalmersText variant="paragraph2" color={theme.primary}>
             {t.studyRoomsBookButton}
           </ChalmersText>

@@ -19,6 +19,7 @@ export interface Translation {
   studyRoomsWhiteboardBadge: string;
   studyRoomsNearProgramme: string;
   studyRoomsFreeUntil: (time: string) => string;
+  studyRoomsFreeRestOfDay: string;
   studyRoomsOtherHalfFree: string;
   studyRoomsOtherHalfTaken: string;
   studyRoomsBookButton: string;
@@ -41,6 +42,7 @@ export const translations: Record<Language, Translation> = {
     studyRoomsWhiteboardBadge: 'Whiteboard',
     studyRoomsNearProgramme: 'Near your programme',
     studyRoomsFreeUntil: (time) => `Free until ${time}`,
+    studyRoomsFreeRestOfDay: 'Free for the rest of the day',
     studyRoomsOtherHalfFree: 'Shared room · other half free',
     studyRoomsOtherHalfTaken: 'Shared room · other half taken',
     studyRoomsBookButton: 'Book this room ->',
@@ -61,6 +63,7 @@ export const translations: Record<Language, Translation> = {
     studyRoomsWhiteboardBadge: 'Whiteboard',
     studyRoomsNearProgramme: 'Nära ditt program',
     studyRoomsFreeUntil: (time) => `Ledigt fram till ${time}`,
+    studyRoomsFreeRestOfDay: 'Ledigt resten av dagen',
     studyRoomsOtherHalfFree: 'Delat grupprum · andra halvan ledig',
     studyRoomsOtherHalfTaken: 'Delat grupprum · andra halvan upptagen',
     studyRoomsBookButton: 'Boka rummet ->',

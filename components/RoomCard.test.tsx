@@ -2,7 +2,7 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Linking } from 'react-native';
 import { ThemeProvider } from 'kar-ui-kit';
-import RoomCard, { formatTime } from './RoomCard';
+import RoomCard, { formatTime, isEndOfDay } from './RoomCard';
 import { I18nProvider } from '../i18n/I18nContext';
 import { StudyRoom } from '../types/studyRoom';
 
@@ -56,4 +56,9 @@ test('the book button opens the booking page; no link, no button', () => {
   expect(open).toHaveBeenCalledWith('https://te/book');
   expect(buttons(render(room))).toHaveLength(0);
   open.mockRestore();
+});
+
+test('a room free until 23:59 is free for the rest of the day', () => {
+  expect(isEndOfDay(new Date(2026, 11, 15, 23, 59, 59, 999).toISOString())).toBe(true);
+  expect(isEndOfDay(new Date(2026, 11, 15, 15, 0).toISOString())).toBe(false);
 });

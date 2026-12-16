@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
+import { AppState } from 'react-native';
 import StudyRoomsScreen from './StudyRoomsScreen';
 import { createMockStudyRoomRepository } from '../services/MockStudyRoomRepository';
 import { ThemeProvider } from 'kar-ui-kit';
@@ -172,4 +173,27 @@ test('with a programme, rooms in its buildings come first', async () => {
   const output = JSON.stringify(renderer.toJSON());
   expect(output.indexOf('ML2')).toBeLessThan(output.indexOf('SB-H3'));
   expect(output.match(/Nära ditt program/g)).toHaveLength(1); // only ML2 is in Maskin
+});
+
+test('coming back to the foreground refetches the rooms quietly', async () => {
+  let onChange: (state: string) => void = () => {};
+  const add = jest.spyOn(AppState, 'addEventListener').mockImplementation((_e, cb) => {
+    onChange = cb as (state: string) => void;
+    return { remove: jest.fn() } as any;
+  });
+  const repository = { getRooms: jest.fn(createMockStudyRoomRepository().getRooms) };
+  await ReactTestRenderer.act(async () => {
+    activeRenderer = ReactTestRenderer.create(
+      <ThemeProvider>
+        <I18nProvider>
+          <StudyRoomsScreen repository={repository} />
+        </I18nProvider>
+      </ThemeProvider>,
+    );
+  });
+  expect(repository.getRooms).toHaveBeenCalledTimes(1);
+  await ReactTestRenderer.act(async () => onChange('background'));
+  await ReactTestRenderer.act(async () => onChange('active'));
+  expect(repository.getRooms).toHaveBeenCalledTimes(2);
+  add.mockRestore();
 });

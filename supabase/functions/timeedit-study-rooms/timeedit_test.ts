@@ -28,6 +28,7 @@ const env: Record<string, string> = {
   TIMEEDIT_FIELD_ROOM_KIND: '14',
   TIMEEDIT_FIELD_BOOKING_PAGE: '48',
   TIMEEDIT_FIELD_WHITEBOARD: '37',
+  TIMEEDIT_BOOKING_URL: 'https://te/book',
   TIMEEDIT_GROUP_TYPE_ID: '8',
   TIMEEDIT_FIELD_GROUP_CODE: '34',
   TIMEEDIT_COURSE_TYPE_ID: '10',
@@ -115,7 +116,8 @@ Deno.test('loadRooms returns only student group rooms', async () => {
       totalPages: 1,
     }],
   });
-  assertEquals((await loadRooms(cfg, 'tok', fn)).map((r) => r.id), ['1']);
+  const rooms = await loadRooms(cfg, 'tok', fn);
+  assertEquals(rooms.map((r) => [r.id, r.bookingUrl]), [['1', 'https://te/book']]);
 });
 
 Deno.test('loadOpenAreas returns only first-come rooms, and none when unconfigured', async () => {
@@ -128,7 +130,7 @@ Deno.test('loadOpenAreas returns only first-come rooms, and none when unconfigur
       totalPages: 1,
     }],
   });
-  assertEquals((await loadOpenAreas(cfg, 'tok', fn)).map((r) => r.id), ['2']);
+  assertEquals((await loadOpenAreas(cfg, 'tok', fn)).map((r) => [r.id, r.bookingUrl]), [['2', undefined]]);
 
   const none = configFromEnv((k) => (k === 'TIMEEDIT_OPEN_AREA_KINDS' ? '' : env[k]));
   const before = calls.length;

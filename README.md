@@ -122,8 +122,10 @@ npm run typecheck  # tsc --noEmit
 - **TimeEdit** - verified against Chalmers' production API (the key
   doesn't work on the test environment). Lists the 134 group rooms on
   student booking pages, and the 110 "Grupprum först till kvarn" rooms
-  in the "Open areas" tab. Not mapped yet: `bookingUrl` (TimeEdit has no
-  per-room booking link) and shared-room halves (only 13 room halves exist).
+  in the "Open areas" tab. TimeEdit has no per-room booking link, so
+  every group room's "Book" button opens the student booking page
+  (`TIMEEDIT_BOOKING_URL`). Not mapped yet: shared-room halves (only 13
+  room halves exist).
 - **No live occupancy for open areas** - first-come rooms aren't booked
   (TimeEdit had 10 bookings on 4 of the 110 in a sampled week), so the
   "Open areas" tab is directory info (building/size/whiteboard) only.

@@ -1,5 +1,6 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
+import { Linking } from 'react-native';
 import { ThemeProvider } from 'kar-ui-kit';
 import RoomCard, { formatTime } from './RoomCard';
 import { I18nProvider } from '../i18n/I18nContext';
@@ -31,4 +32,28 @@ test('unknown capacity (0 from TimeEdit) is hidden instead of "Plats för 0"', (
   expect(text).not.toMatch(/Plats för 0|Fits 0/);
   expect(text).toContain('Jupiter147');
   ReactTestRenderer.act(() => r.unmount());
+});
+
+test('the book button opens the booking page; no link, no button', () => {
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
+  const render = (r: StudyRoom) => {
+    let tr!: ReactTestRenderer.ReactTestRenderer;
+    ReactTestRenderer.act(() => {
+      tr = ReactTestRenderer.create(
+        <ThemeProvider section="extra">
+          <I18nProvider>
+            <RoomCard room={r} />
+          </I18nProvider>
+        </ThemeProvider>,
+      );
+    });
+    return tr;
+  };
+  const buttons = (tr: ReactTestRenderer.ReactTestRenderer) =>
+    tr.root.findAll((n) => typeof n.props.onPress === 'function', { deep: false });
+  const [book] = buttons(render({ ...room, bookingUrl: 'https://te/book' }));
+  ReactTestRenderer.act(() => book.props.onPress());
+  expect(open).toHaveBeenCalledWith('https://te/book');
+  expect(buttons(render(room))).toHaveLength(0);
+  open.mockRestore();
 });

@@ -39,6 +39,15 @@ jobs:
         run: npx eslint .
       - working-directory: study-rooms
         run: npm test
+      # The TimeEdit edge function runs on Deno, outside the app's Jest run.
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Test the TimeEdit edge function
+        # Run from the function folder so Deno uses its deno.json, not the
+        # app's React Native tsconfig.
+        working-directory: study-rooms/supabase/functions/timeedit-study-rooms
+        run: deno test --allow-env
 
   ios:
     # macos-14's default Xcode is 15.4; RN 0.86 requires >=16.1. macos-15

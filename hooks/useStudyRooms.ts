@@ -6,6 +6,7 @@
  * holds no business logic of its own.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppState } from 'react-native';
 import { IStudyRoomRepository, ProgrammeGroup, StudyRoom } from '../types/studyRoom';
 import {
   DEFAULT_ROOM_FILTERS,
@@ -71,6 +72,19 @@ export function useStudyRooms({ repository, programme }: UseStudyRoomsArgs) {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Availability goes stale while the app sits in the background: refetch
+  // quietly on return, keeping the current list if that fails.
+  useEffect(() => {
+    let previous = AppState.currentState;
+    const sub = AppState.addEventListener('change', (next) => {
+      if (/inactive|background/.test(String(previous)) && next === 'active') {
+        repository.getRooms().then(setRooms, () => {});
+      }
+      previous = next;
+    });
+    return () => sub.remove();
+  }, [repository]);
 
   const setSearch = useCallback((search: string) => {
     setFilters((prev) => ({ ...prev, search }));

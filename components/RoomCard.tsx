@@ -28,6 +28,12 @@ export function formatTime(iso: string): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** The repository caps "free until" at 23:59:59 when nothing else is booked today. */
+export function isEndOfDay(iso: string): boolean {
+  const d = new Date(iso);
+  return d.getHours() === 23 && d.getMinutes() === 59;
+}
+
 const RoomCard: React.FC<RoomCardProps> = ({ room, nearProgramme = false }) => {
   const theme = useTheme();
   const { t } = useI18n();
@@ -58,7 +64,9 @@ const RoomCard: React.FC<RoomCardProps> = ({ room, nearProgramme = false }) => {
         )}
         {room.freeUntil && (
           <ChalmersText variant="caption1" color={colors.gron}>
-            {t.studyRoomsFreeUntil(formatTime(room.freeUntil))}
+            {isEndOfDay(room.freeUntil)
+              ? t.studyRoomsFreeRestOfDay
+              : t.studyRoomsFreeUntil(formatTime(room.freeUntil))}
           </ChalmersText>
         )}
       </View>
